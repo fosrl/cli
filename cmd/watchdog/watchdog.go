@@ -1,4 +1,3 @@
-//go:build !windows
 
 package watchdog
 

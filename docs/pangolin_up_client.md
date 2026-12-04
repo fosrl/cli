@@ -21,6 +21,7 @@ pangolin up client [flags]
 
 ```
       --attach                       Run in attached (foreground) mode, (default: detached (background) mode)
+      --disable-jit                  Connect to every site when the tunnel comes up instead of one at a time on first use. Use this for batch work across many sites; by default the server connects sites just in time once a client has more sites than the organization's limit (default false)
       --disable-relay                Disable relay connections (default false)
       --endpoint string              Client endpoint (required if not logged in)
       --exit-node NICE-ID            Exit node NICE-ID to route all traffic through for this connection, overriding the exit node saved by 'pangolin select exit-node'. Requires being logged in

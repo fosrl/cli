@@ -132,6 +132,10 @@ require (
 // If changes to Olm or Newt are required, use these
 // replace directives during development.
 //
+<<<<<<< HEAD
 // replace github.com/fosrl/olm => ../olm
+=======
+replace github.com/fosrl/olm => ../olm
+>>>>>>> blocking
 
 // replace github.com/fosrl/newt => ../newt

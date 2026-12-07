@@ -8,10 +8,9 @@ Install a background service for this machine client, then start it
 immediately.
 
 Intended for machine clients (--id/--secret), which don't have an
-interactively logged-in user to restart them. On Windows this only supports
-the service itself - 'pangolin up client' has no standalone Windows console
-mode (that's handled by the Pangolin desktop app); the service runs the
-tunnel directly in-process instead.
+interactively logged-in user to restart them. The service runs
+'pangolin up client --attach' on every platform (on Windows inside the
+service process itself).
 
 ```
 pangolin service install client [flags]

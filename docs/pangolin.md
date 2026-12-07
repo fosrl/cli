@@ -13,6 +13,7 @@ Pangolin CLI
 * [pangolin apply](pangolin_apply.md)	 - Apply commands
 * [pangolin auth](pangolin_auth.md)	 - Authentication commands
 * [pangolin auth-daemon](pangolin_auth-daemon.md)	 - Start the auth daemon
+* [pangolin companion](pangolin_companion.md)	 - Manage companion mode with Pangolin Linux
 * [pangolin config](pangolin_config.md)	 - View and edit CLI configuration
 * [pangolin configure](pangolin_configure.md)	 - Configure a local AI client to use a Pangolin AI gateway resource
 * [pangolin down](pangolin_down.md)	 - Stop a connection

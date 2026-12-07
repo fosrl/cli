@@ -8,10 +8,12 @@ Bring up a client tunneled connection.
 
 On Windows, only machine clients are supported: --id, --secret, and
 --endpoint must all be passed explicitly. Interactive login isn't
-supported - use the desktop app for that. The tunnel also can't run
-directly from a console process there, so this installs the same
-background service 'pangolin service install client' would, tails its
-logs, and removes the service again when you press Ctrl+C.
+supported - use the desktop app for that. Without --attach, instead of a
+background process this installs the same service 'pangolin service
+install client' would, with the settings resolved for this run, tails its
+logs, and removes the service again when you press Ctrl+C. --attach only
+works under that service: olm creates its tunnel interface only inside a
+Windows service.
 
 ```
 pangolin up client [flags]
@@ -21,6 +23,7 @@ pangolin up client [flags]
 
 ```
       --attach                       Run in attached (foreground) mode, (default: detached (background) mode)
+      --disable-jit                  Connect to every site when the tunnel comes up instead of one at a time on first use. Use this for batch work across many sites; by default the server connects sites just in time once a client has more sites than the organization's limit (default false)
       --disable-relay                Disable relay connections (default false)
       --endpoint string              Client endpoint (required if not logged in)
       --exit-node NICE-ID            Exit node NICE-ID to route all traffic through for this connection, overriding the exit node saved by 'pangolin select exit-node'. Requires being logged in

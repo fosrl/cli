@@ -58,6 +58,7 @@ type ClientUpCmdOpts struct {
 	PreferLocalRoutes       bool
 	ExitNodeTakesPrecedence bool
 	DisableRelay            bool
+	DisableJIT              bool
 	SubnetRouter            bool
 	ExitNode                string
 	GatewaySiteIDs          []int
@@ -199,6 +200,7 @@ Windows service.`,
 	cmd.Flags().BoolVar(&opts.PreferLocalRoutes, "prefer-local-routes", config.DefaultPreferLocalRoutes, "Add tunnel routes with a high metric so overlapping local/connected routes take precedence (default false)")
 	cmd.Flags().BoolVar(&opts.ExitNodeTakesPrecedence, "exit-node-takes-precedence", config.DefaultExitNodeTakesPrecedence, "Do not add routes or resolve aliases for individual resources, so all traffic is sent through the exit node instead of directly to resources (default false)")
 	cmd.Flags().BoolVar(&opts.DisableRelay, "disable-relay", false, "Disable relay connections (default false)")
+	cmd.Flags().BoolVar(&opts.DisableJIT, "disable-jit", false, "Connect to every site when the tunnel comes up instead of one at a time on first use. Use this for batch work across many sites; by default the server connects sites just in time once a client has more sites than the organization's limit (default false)")
 	cmd.Flags().BoolVar(&opts.SubnetRouter, "subnet-router", false, "Enable this client to act as a subnet router: traffic forwarded from the local network is NATed to this client's own tunnel IP before going out over the tunnel. Linux only, requires CAP_NET_ADMIN. (default false)")
 	cmd.Flags().StringVar(&opts.ExitNode, "exit-node", "", "Exit node `NICE-ID` to route all traffic through for this connection, overriding the exit node saved by 'pangolin select exit-node'. Requires being logged in")
 	cmd.Flags().IntSliceVar(&opts.GatewaySiteIDs, "exit-node-site-ids", nil, "Site IDs to route all traffic through as an exit node (default: the exit node saved by 'pangolin select exit-node', if any). Requires --exit-node-resource-id")
@@ -233,6 +235,7 @@ var olmEnvFlagOverrides = []struct {
 	{"OVERRIDE_DNS", "override-dns"},
 	{"TUNNEL_DNS", "tunnel-dns"},
 	{"DISABLE_RELAY", "disable-relay"},
+	{"DISABLE_JIT", "disable-jit"},
 	{"PREFER_LOCAL_ROUTES", "prefer-local-routes"},
 	{"DISABLE_ROUTES_AND_ALIASES", "exit-node-takes-precedence"},
 	{"SUBNET_ROUTER", "subnet-router"},
@@ -436,6 +439,9 @@ func forwardedUpArgs(cmd *cobra.Command, opts *ClientUpCmdOpts, orgID, endpoint 
 	cmdArgs = append(cmdArgs, fmt.Sprintf("--exit-node-takes-precedence=%t", opts.ExitNodeTakesPrecedence))
 	if opts.DisableRelay {
 		cmdArgs = append(cmdArgs, "--disable-relay")
+	}
+	if opts.DisableJIT {
+		cmdArgs = append(cmdArgs, "--disable-jit")
 	}
 	if opts.SubnetRouter {
 		cmdArgs = append(cmdArgs, "--subnet-router")
@@ -936,6 +942,7 @@ func clientUpMain(cmd *cobra.Command, opts *ClientUpCmdOpts, extraArgs []string)
 		PreferLocalRoutes:                 opts.PreferLocalRoutes,
 		DisableRoutesAndAliasesOnExitNode: opts.ExitNodeTakesPrecedence,
 		DisableRelay:                      opts.DisableRelay,
+		DisableJIT:                        opts.DisableJIT,
 		GatewaySiteIds:                    opts.GatewaySiteIDs,
 		GatewaySiteResourceId:             opts.GatewaySiteResourceID,
 		SubnetRouter:                      opts.SubnetRouter,

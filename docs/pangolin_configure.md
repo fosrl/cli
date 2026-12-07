@@ -5,7 +5,7 @@ Configure a local AI client to use a Pangolin AI gateway resource
 ### Synopsis
 
 Writes local config files (e.g. ~/.claude/settings.json) so an AI client talks to a Pangolin
-resource acting as an AI gateway. Supported clients: claude, codex, opencode, gemini.
+resource acting as an AI gateway. Supported clients: claude, codex, opencode, gemini, antigravity.
 
 If [key] is omitted, an API key is fetched automatically for public resources (private/site
 resources need no key). Pass [key] to configure with a credential obtained elsewhere without

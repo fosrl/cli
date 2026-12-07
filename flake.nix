@@ -21,10 +21,10 @@
       in rec {
         pangolin-cli = pkgs.buildGoModule (finalAttrs: {
           pname = "pangolin-cli";
-          version = "0.20.0";
+          version = "0.24.0";
           src = ./.;
 
-          vendorHash = "sha256-xjGZyGmn4VANSdwSLK7iM+bXadx0eKcaE5rnEqUAlSI=";
+          vendorHash = "sha256-+lkde5if+lllbKXSqO1Q0ncyOasCfbMe5XbfBfdoIUE=";
 
           ldflags = [
             "-s"

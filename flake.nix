@@ -24,7 +24,7 @@
           version = "0.24.1";
           src = ./.;
 
-          vendorHash = "sha256-4T2E77KufNzthvsNQAFrlq9trSnjor+W6GtRE3bFAg8=";
+          vendorHash = "sha256-+DqFIqsVh5MxjMUw3Qc1+4Xcm2/HvTgO7n+75AGVfFA=";
 
           ldflags = [
             "-s"

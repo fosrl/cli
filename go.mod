@@ -12,7 +12,7 @@ require (
 	github.com/charmbracelet/huh v1.0.1
 	github.com/charmbracelet/lipgloss v1.1.1
 	github.com/creack/pty v1.1.24
-	github.com/fosrl/newt v1.22.0
+	github.com/fosrl/newt v1.22.1
 	github.com/fosrl/olm v1.11.0
 	github.com/mattn/go-isatty v0.0.24
 	github.com/muesli/cancelreader v0.2.2

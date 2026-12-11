@@ -80,8 +80,8 @@ github.com/erikgeiser/coninput v0.0.0-20211004153227-1c3628e74d0f h1:Y/CXytFA4m6
 github.com/erikgeiser/coninput v0.0.0-20211004153227-1c3628e74d0f/go.mod h1:vw97MGsxSvLiUE2X8qFplwetxpGLQrlU1Q9AUEIzCaM=
 github.com/felixge/httpsnoop v1.1.0 h1:3YtUj32ZZkqZtt3sZZsClsymw/QDuVfpNhoA31zeORc=
 github.com/felixge/httpsnoop v1.1.0/go.mod h1:Zqxgdd+1Rkcz8euOqdr7lqgCRJztwr5hp9vDSi5UZCE=
-github.com/fosrl/newt v1.22.1 h1:UwFMCSo5tK/Z9TJxplphDGliL34cIHKuSiJwNagwhJI=
-github.com/fosrl/newt v1.22.1/go.mod h1:elFS61M90NoPS6UBzeNAgpo10ZBbgFkM+QauRtqPB7s=
+github.com/fosrl/newt v1.22.2 h1:64pNzAiifs6sS3OI6fNP07wPs3NvKt1NTtqq5ZCUECg=
+github.com/fosrl/newt v1.22.2/go.mod h1:elFS61M90NoPS6UBzeNAgpo10ZBbgFkM+QauRtqPB7s=
 github.com/fosrl/olm v1.11.2 h1:glSQO2xMSVxlsJNPO8OL9lSnHfg1IJJEXpKyWuFC9Fw=
 github.com/fosrl/olm v1.11.2/go.mod h1:ofKs0HZHVfZcLoy497c0CMt7O9t+HHMoSBiLDpnx0Zw=
 github.com/frankban/quicktest v1.14.6 h1:7Xjx+VpznH+oBnejlPUj8oUpdxnVs4f8XU8WnHkI4W8=

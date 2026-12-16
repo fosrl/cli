@@ -152,7 +152,7 @@ func (c *Client) request(method, endpoint string, payload interface{}, result in
 	// Parse the API response structure
 	var apiResp APIResponse
 	if err := json.Unmarshal(bodyBytes, &apiResp); err != nil {
-		return fmt.Errorf("failed to unmarshal response: %w", err)
+		return nonJSONResponseError(resp.StatusCode, bodyBytes)
 	}
 
 	// Check if the response indicates an error (based on error/success fields)
@@ -713,12 +713,35 @@ func createHTTPClient(timeout time.Duration) *http.Client {
 }
 
 // parseAPIResponseBody parses the response body into an APIResponse struct
-func parseAPIResponseBody(bodyBytes []byte) (*APIResponse, error) {
+func parseAPIResponseBody(bodyBytes []byte, statusCode int) (*APIResponse, error) {
 	var apiResp APIResponse
 	if err := json.Unmarshal(bodyBytes, &apiResp); err != nil {
-		return nil, fmt.Errorf("failed to unmarshal response: %w", err)
+		return nil, nonJSONResponseError(statusCode, bodyBytes)
 	}
 	return &apiResp, nil
+}
+
+// nonJSONBodySnippetLen is how much of a non-JSON reply's body an error shows.
+const nonJSONBodySnippetLen = 100
+
+// nonJSONResponseError describes a reply that isn't the API's JSON, such as a
+// reverse proxy's 404 or 502 page, by its HTTP status and the start of its
+// body, so the error points at the proxy rather than at a JSON syntax error.
+func nonJSONResponseError(statusCode int, body []byte) error {
+	msg := fmt.Sprintf("HTTP %d", statusCode)
+	if text := http.StatusText(statusCode); text != "" {
+		msg += " " + text
+	}
+	msg += ", response is not JSON"
+
+	snippet := strings.Join(strings.Fields(string(body)), " ")
+	if runes := []rune(snippet); len(runes) > nonJSONBodySnippetLen {
+		snippet = strings.TrimSpace(string(runes[:nonJSONBodySnippetLen])) + "..."
+	}
+	if snippet != "" {
+		msg += ": " + snippet
+	}
+	return errors.New(msg)
 }
 
 // createErrorResponse creates an ErrorResponse from an APIResponse and HTTP status code
@@ -845,7 +868,7 @@ func LoginWithCookie(client *Client, req LoginRequest) (*LoginResponse, string, 
 	}
 
 	// Parse the API response
-	apiResp, err := parseAPIResponseBody(bodyBytes)
+	apiResp, err := parseAPIResponseBody(bodyBytes, resp.StatusCode)
 	if err != nil {
 		return nil, "", err
 	}
@@ -919,7 +942,7 @@ func StartDeviceWebAuth(client *Client, req DeviceWebAuthStartRequest) (*DeviceW
 	}
 
 	// Parse the API response
-	apiResp, err := parseAPIResponseBody(bodyBytes)
+	apiResp, err := parseAPIResponseBody(bodyBytes, resp.StatusCode)
 	if err != nil {
 		return nil, err
 	}
@@ -977,7 +1000,7 @@ func PollDeviceWebAuth(client *Client, code string) (*DeviceWebAuthPollResponse,
 	}
 
 	// Parse the API response
-	apiResp, err := parseAPIResponseBody(bodyBytes)
+	apiResp, err := parseAPIResponseBody(bodyBytes, resp.StatusCode)
 	if err != nil {
 		return nil, "", err
 	}

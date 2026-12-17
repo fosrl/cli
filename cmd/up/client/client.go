@@ -26,6 +26,7 @@ import (
 	"github.com/fosrl/cli/internal/utils"
 	versionpkg "github.com/fosrl/cli/internal/version"
 	newtLogger "github.com/fosrl/newt/logger"
+	olmdns "github.com/fosrl/olm/dns"
 	olmpkg "github.com/fosrl/olm/olm"
 	"github.com/spf13/cobra"
 )
@@ -36,25 +37,29 @@ const (
 )
 
 type ClientUpCmdOpts struct {
-	ID                      string
-	Secret                  string
-	Endpoint                string
-	OrgID                   string
-	MTU                     int
-	DNS                     string
-	InterfaceName           string
-	LogLevel                string
-	HTTPAddr                string
-	PingInterval            time.Duration
-	PingTimeout             time.Duration
-	Holepunch               bool
-	TlsClientCert           string
-	Attached                bool
-	Silent                  bool
-	OverrideDNS             bool
-	TunnelDNS               bool
-	UpstreamDNS             []string
-	MatchDomains            []string
+	ID            string
+	Secret        string
+	Endpoint      string
+	OrgID         string
+	MTU           int
+	DNS           string
+	InterfaceName string
+	LogLevel      string
+	HTTPAddr      string
+	PingInterval  time.Duration
+	PingTimeout   time.Duration
+	Holepunch     bool
+	TlsClientCert string
+	Attached      bool
+	Silent        bool
+	OverrideDNS   bool
+	TunnelDNS     bool
+	UpstreamDNS   []string
+	// MatchDomainsFlag holds the raw --match-domains values, each one
+	// comma-separated patterns or a JSON array; PreRunE parses them into
+	// MatchDomains.
+	MatchDomainsFlag        []string
+	MatchDomains            []olmdns.MatchDomain
 	PreferLocalRoutes       bool
 	ExitNodeTakesPrecedence bool
 	DisableRelay            bool
@@ -156,6 +161,17 @@ Windows service.`,
 				return errors.New("--silent and --attach options conflict")
 			}
 
+			if cmd.Flags().Changed("match-domains") {
+				opts.MatchDomains = nil
+				for _, value := range opts.MatchDomainsFlag {
+					entries, err := config.ParseMatchDomains(value)
+					if err != nil {
+						return fmt.Errorf("invalid --match-domains: %w", err)
+					}
+					opts.MatchDomains = append(opts.MatchDomains, entries...)
+				}
+			}
+
 			cfg := config.ConfigFromContext(cmd.Context())
 			applyUpDefaults(cmd, &opts, cfg)
 
@@ -196,7 +212,7 @@ Windows service.`,
 	cmd.Flags().BoolVar(&opts.OverrideDNS, "override-dns", config.DefaultOverrideDNS, "When enabled, the client uses custom DNS servers to resolve internal resources and aliases. This overrides your system's default DNS settings. Queries that cannot be resolved as a Pangolin resource will be forwarded to your configured Upstream DNS Server.")
 	cmd.Flags().BoolVar(&opts.TunnelDNS, "tunnel-dns", config.DefaultTunnelDNS, "When enabled, DNS queries are routed through the tunnel for remote resolution. To ensure queries are tunneled correctly, you must define the DNS server as a Pangolin resource and enter its address as an Upstream DNS Server.")
 	cmd.Flags().StringSliceVar(&opts.UpstreamDNS, "upstream-dns", []string{}, "List of DNS servers to use for external DNS resolution if overriding system DNS")
-	cmd.Flags().StringSliceVar(&opts.MatchDomains, "match-domains", nil, "FQDN wildcard patterns (e.g. '*.proxy.internal') to check against local records/upstream DNS; queries for non-matching domains go directly to the system's DNS servers (default: match all domains, or the value from config if set)")
+	cmd.Flags().StringArrayVar(&opts.MatchDomainsFlag, "match-domains", nil, "FQDN wildcard patterns (comma-separated, e.g. '*.proxy.internal') to check against local records/upstream DNS; queries for non-matching domains go directly to the system's DNS servers. To send a pattern to its own DNS servers, pass a JSON array instead, e.g. '[{\"domain\":\"*.corp.internal\",\"servers\":[\"10.0.0.53\"],\"tunnel\":true}]' (default: match all domains, or the value from config if set)")
 	cmd.Flags().BoolVar(&opts.PreferLocalRoutes, "prefer-local-routes", config.DefaultPreferLocalRoutes, "Add tunnel routes with a high metric so overlapping local/connected routes take precedence (default false)")
 	cmd.Flags().BoolVar(&opts.ExitNodeTakesPrecedence, "exit-node-takes-precedence", config.DefaultExitNodeTakesPrecedence, "Do not add routes or resolve aliases for individual resources, so all traffic is sent through the exit node instead of directly to resources (default false)")
 	cmd.Flags().BoolVar(&opts.DisableRelay, "disable-relay", false, "Disable relay connections (default false)")
@@ -356,9 +372,9 @@ func applyServerSettings(cmd *cobra.Command, opts *ClientUpCmdOpts, settings *co
 			opts.UpstreamDNS[i] = net.JoinHostPort(server, "53")
 		}
 	}
-	if len(settings.MatchDomains) > 0 {
+	if matchDomains := settings.ManagedMatchDomains(); len(matchDomains) > 0 {
 		warnIfIgnored("match-domains")
-		opts.MatchDomains = settings.MatchDomains
+		opts.MatchDomains = matchDomains
 	}
 	if settings.PreferLocalRoutes != nil {
 		warnIfIgnored("prefer-local-routes")
@@ -433,7 +449,7 @@ func forwardedUpArgs(cmd *cobra.Command, opts *ClientUpCmdOpts, orgID, endpoint 
 		// Always forwarded (rather than gated on Changed) since it may have
 		// come from the persisted config rather than the flag, and the
 		// subprocess (running as root) may not have access to that config.
-		cmdArgs = append(cmdArgs, "--match-domains", strings.Join(opts.MatchDomains, ","))
+		cmdArgs = append(cmdArgs, "--match-domains", config.FormatMatchDomains(opts.MatchDomains))
 	}
 	cmdArgs = append(cmdArgs, fmt.Sprintf("--prefer-local-routes=%t", opts.PreferLocalRoutes))
 	cmdArgs = append(cmdArgs, fmt.Sprintf("--exit-node-takes-precedence=%t", opts.ExitNodeTakesPrecedence))
@@ -468,7 +484,7 @@ func clientUpMain(cmd *cobra.Command, opts *ClientUpCmdOpts, extraArgs []string)
 	// which runs as root and may not have access to the user's config) so it
 	// can be forwarded to the subprocess unconditionally below.
 	if !cmd.Flags().Changed("match-domains") && cfg.IsSet("up.match_domains_dns") {
-		opts.MatchDomains = cfg.GetStringSlice("up.match_domains_dns")
+		opts.MatchDomains = cfg.Up.MatchDomains
 	}
 
 	if opts.ID == "" && opts.Secret == "" {

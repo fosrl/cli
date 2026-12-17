@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 
+	olmdns "github.com/fosrl/olm/dns"
 	"github.com/spf13/viper"
 )
 
@@ -62,7 +63,11 @@ type ClientSettings struct {
 	ExitNodeSiteResourceID  int      `mapstructure:"exitNodeSiteResourceId" json:"exitNodeSiteResourceId,omitempty"`
 	ExitNodeLocked          bool     `mapstructure:"exitNodeLocked" json:"exitNodeLocked,omitempty"`
 	MatchDomains            []string `mapstructure:"matchDomains" json:"matchDomains,omitempty"`
-	PreferLocalRoutes       *bool    `mapstructure:"preferLocalRoutes" json:"preferLocalRoutes,omitempty"`
+	// MatchDomainRoutes is the full form of MatchDomains, with each entry's
+	// own DNS servers and tunnel setting. Servers that predate it only send
+	// MatchDomains.
+	MatchDomainRoutes []olmdns.MatchDomain `mapstructure:"matchDomainRoutes" json:"matchDomainRoutes,omitempty"`
+	PreferLocalRoutes *bool                `mapstructure:"preferLocalRoutes" json:"preferLocalRoutes,omitempty"`
 }
 
 // LockedExitNode returns the exit node the server forces, or 0 if it forces
@@ -72,6 +77,18 @@ func (s *ClientSettings) LockedExitNode() int {
 		return 0
 	}
 	return s.ExitNodeSiteResourceID
+}
+
+// ManagedMatchDomains returns the match domains the server manages, if any:
+// the full entries when the server sends them, otherwise its plain patterns.
+func (s *ClientSettings) ManagedMatchDomains() []olmdns.MatchDomain {
+	if s == nil {
+		return nil
+	}
+	if len(s.MatchDomainRoutes) > 0 {
+		return s.MatchDomainRoutes
+	}
+	return olmdns.MatchDomainsFromStrings(s.MatchDomains)
 }
 
 // UpstreamDNS returns the managed primary and secondary DNS servers, if any.
@@ -102,7 +119,7 @@ func (s *ClientSettings) ManagesKey(key string) bool {
 	case "up.upstream_dns":
 		return len(s.UpstreamDNS()) > 0
 	case "up.match_domains_dns":
-		return len(s.MatchDomains) > 0
+		return len(s.ManagedMatchDomains()) > 0
 	case "up.prefer_local_routes":
 		return s.PreferLocalRoutes != nil
 	case "up.exit_node_takes_precedence":
@@ -241,7 +258,7 @@ func LoadAccountStore(cfg *Config) (*AccountStore, error) {
 		return nil, err
 	}
 
-	if err := v.Unmarshal(&store); err != nil {
+	if err := v.Unmarshal(&store, decodeOptions); err != nil {
 		return nil, err
 	}
 

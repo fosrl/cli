@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/fosrl/cli/internal/logger"
+	olmdns "github.com/fosrl/olm/dns"
 	"github.com/spf13/viper"
 )
 
@@ -40,14 +41,14 @@ type Config struct {
 // exit node only means something within one org, so it has no global
 // equivalent.
 type OrgConfig struct {
-	TunnelDNS               *bool    `mapstructure:"tunnel_dns" json:"tunnel_dns,omitempty"`
-	UpstreamDNS             []string `mapstructure:"upstream_dns" json:"upstream_dns,omitempty"`
-	OverrideDNS             *bool    `mapstructure:"override_dns" json:"override_dns,omitempty"`
-	MatchDomains            []string `mapstructure:"match_domains_dns" json:"match_domains_dns,omitempty"`
-	PreferLocalRoutes       *bool    `mapstructure:"prefer_local_routes" json:"prefer_local_routes,omitempty"`
-	ExitNodeTakesPrecedence *bool    `mapstructure:"exit_node_takes_precedence" json:"exit_node_takes_precedence,omitempty"`
-	MTU                     *int     `mapstructure:"mtu" json:"mtu,omitempty"`
-	ExitNodeResourceID      *int     `mapstructure:"exit_node_resource_id" json:"exit_node_resource_id,omitempty"`
+	TunnelDNS               *bool                `mapstructure:"tunnel_dns" json:"tunnel_dns,omitempty"`
+	UpstreamDNS             []string             `mapstructure:"upstream_dns" json:"upstream_dns,omitempty"`
+	OverrideDNS             *bool                `mapstructure:"override_dns" json:"override_dns,omitempty"`
+	MatchDomains            []olmdns.MatchDomain `mapstructure:"match_domains_dns" json:"match_domains_dns,omitempty"`
+	PreferLocalRoutes       *bool                `mapstructure:"prefer_local_routes" json:"prefer_local_routes,omitempty"`
+	ExitNodeTakesPrecedence *bool                `mapstructure:"exit_node_takes_precedence" json:"exit_node_takes_precedence,omitempty"`
+	MTU                     *int                 `mapstructure:"mtu" json:"mtu,omitempty"`
+	ExitNodeResourceID      *int                 `mapstructure:"exit_node_resource_id" json:"exit_node_resource_id,omitempty"`
 }
 
 // IsEmpty reports whether the org overrides nothing.
@@ -66,11 +67,14 @@ type UpConfig struct {
 
 	// MatchDomains lists FQDN wildcard patterns (using * and ? wildcards, e.g.
 	// "*.proxy.internal") that olm should check against local records/upstream
-	// DNS. Queries for domains that don't match any pattern are sent directly to
-	// the host's system DNS servers. Used as the default for `pangolin up`'s
-	// --match-domains flag when the flag isn't passed explicitly. Empty means
-	// match every domain (the feature is disabled).
-	MatchDomains []string `mapstructure:"match_domains_dns" json:"match_domains_dns"`
+	// DNS. Each entry is a pattern string or an object that also names the
+	// pattern's own DNS servers and whether to query them through the tunnel
+	// (see olm's dns.MatchDomain). Queries for domains that don't match any
+	// pattern are sent directly to the host's system DNS servers. Used as the
+	// default for `pangolin up`'s --match-domains flag when the flag isn't
+	// passed explicitly. Empty means match every domain (the feature is
+	// disabled).
+	MatchDomains []olmdns.MatchDomain `mapstructure:"match_domains_dns" json:"match_domains_dns"`
 
 	// PreferLocalRoutes, when enabled, adds tunnel routes with a high metric so
 	// overlapping local/connected routes take precedence over the VPN route to
@@ -182,7 +186,7 @@ func newConfigViper() (*viper.Viper, error) {
 	v.SetDefault("disable_update_check", IsExternallyManaged())
 	v.SetDefault("disable_companion_mode", false)
 	v.SetDefault("companion_app_data_dirs", map[string]string{})
-	v.SetDefault("up.match_domains_dns", []string{})
+	v.SetDefault("up.match_domains_dns", []olmdns.MatchDomain{})
 
 	return v, nil
 }
@@ -197,7 +201,7 @@ func LoadConfig() (*Config, error) {
 
 	if err := v.ReadInConfig(); err != nil {
 		if errors.Is(err, os.ErrNotExist) {
-			if err := v.Unmarshal(&cfg); err != nil {
+			if err := v.Unmarshal(&cfg, decodeOptions); err != nil {
 				return nil, err
 			}
 
@@ -207,7 +211,7 @@ func LoadConfig() (*Config, error) {
 		return nil, err
 	}
 
-	if err := v.Unmarshal(&cfg); err != nil {
+	if err := v.Unmarshal(&cfg, decodeOptions); err != nil {
 		return nil, err
 	}
 
@@ -308,7 +312,10 @@ func (c *Config) SetKey(key, value string) error {
 		c.Up.UpstreamDNS = servers
 		c.v.Set(key, servers)
 	case "up.match_domains_dns":
-		domains := splitCommaList(value)
+		domains, err := ParseMatchDomains(value)
+		if err != nil {
+			return err
+		}
 		c.Up.MatchDomains = domains
 		c.v.Set(key, domains)
 	case "up.prefer_local_routes":
@@ -366,7 +373,11 @@ func (c *Config) SetOrgKey(orgID, key, value string) error {
 	case "up.upstream_dns":
 		org.UpstreamDNS = splitCommaList(value)
 	case "up.match_domains_dns":
-		org.MatchDomains = splitCommaList(value)
+		domains, err := ParseMatchDomains(value)
+		if err != nil {
+			return err
+		}
+		org.MatchDomains = domains
 	case "up.mtu":
 		mtu, err := parseMTU(value)
 		if err != nil {
@@ -425,7 +436,10 @@ func (c *Config) GetOrgKey(orgID, key string) (string, error) {
 	case "up.upstream_dns":
 		return formatList(org.UpstreamDNS)
 	case "up.match_domains_dns":
-		return formatList(org.MatchDomains)
+		if org.MatchDomains == nil {
+			return "", errOrgConfigKeyUnset(orgID, key)
+		}
+		return FormatMatchDomains(org.MatchDomains), nil
 	case "up.mtu":
 		return formatInt(org.MTU)
 	case "up.exit_node_resource_id":
@@ -471,7 +485,7 @@ func (c *Config) GetKey(key string) (string, error) {
 		if !c.IsSet(key) {
 			return "", errConfigKeyUnset(key)
 		}
-		return strings.Join(c.GetStringSlice(key), ","), nil
+		return FormatMatchDomains(c.Up.MatchDomains), nil
 	case "up.prefer_local_routes":
 		if !c.IsSet(key) {
 			return "", errConfigKeyUnset(key)

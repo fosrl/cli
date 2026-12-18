@@ -31,6 +31,8 @@ Examples:
   pangolin config set up.tunnel_dns true
   pangolin config set up.upstream_dns 10.0.0.53
   pangolin config set up.upstream_dns 10.0.0.53,10.0.0.54
+  pangolin config set up.match_domains_dns '*.corp.internal,*.proxy.internal'
+  pangolin config set up.match_domains_dns '[{"domain":"*.corp.internal","servers":["10.0.0.53"],"tunnel":true}]'
   pangolin config set up.mtu 1400 --org my-org
 
 

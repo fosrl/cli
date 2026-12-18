@@ -30,7 +30,7 @@ pangolin up [flags]
       --id string                    Client ID (optional, will use user info if not provided)
       --interface-name name          Interface name (default "pangolin")
       --log-level string             Log level (default "info")
-      --match-domains strings        FQDN wildcard patterns (e.g. '*.proxy.internal') to check against local records/upstream DNS; queries for non-matching domains go directly to the system's DNS servers (default: match all domains, or the value from config if set)
+      --match-domains stringArray    Match and route names: the names Pangolin should look up, as comma-separated patterns (e.g. '*.corp.internal'). A name that doesn't match any of them skips Pangolin and goes to the system's DNS servers. Names are checked in order and the first match is used; * matches any characters, so '*.corp.internal' matches vpn.corp.internal but not corp.internal itself. To give a name its own DNS servers, pass a JSON array instead, e.g. '[{"domain":"*.corp.internal","servers":["10.0.0.53","10.0.0.54"],"tunnel":true}]'. A name with no servers uses the upstream DNS servers. "tunnel": true sends lookups to the name's servers through the tunnel, so it needs at least one server, and those servers must be IPv4 addresses that a Pangolin resource covers; left out, the name follows --tunnel-dns (default: every name, or the value from config if set)
       --mtu int                      Maximum transmission unit (default 1280)
       --netstack-dns server          DNS server to use for Netstack. This handles DNS resolution outside of the upstream servers.
       --org string                   Organization ID (default: selected organization if logged in)

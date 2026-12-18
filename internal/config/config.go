@@ -65,15 +65,15 @@ type UpConfig struct {
 	UpstreamDNS []string `mapstructure:"upstream_dns" json:"upstream_dns,omitempty"`
 	OverrideDNS *bool    `mapstructure:"override_dns" json:"override_dns,omitempty"`
 
-	// MatchDomains lists FQDN wildcard patterns (using * and ? wildcards, e.g.
-	// "*.proxy.internal") that olm should check against local records/upstream
-	// DNS. Each entry is a pattern string or an object that also names the
-	// pattern's own DNS servers and whether to query them through the tunnel
-	// (see olm's dns.MatchDomain). Queries for domains that don't match any
-	// pattern are sent directly to the host's system DNS servers. Used as the
-	// default for `pangolin up`'s --match-domains flag when the flag isn't
-	// passed explicitly. Empty means match every domain (the feature is
-	// disabled).
+	// MatchDomains are the match and route names: FQDN wildcard patterns
+	// (using * and ? wildcards, e.g. "*.proxy.internal") for the names olm
+	// should look up. Each entry is a pattern string or an object that also
+	// names the pattern's own DNS servers and whether to query them through
+	// the tunnel (see olm's dns.MatchDomain). Entries are checked in order and
+	// the first match wins. Names that don't match any pattern are sent
+	// directly to the host's system DNS servers. Used as the default for
+	// `pangolin up`'s --match-domains flag when the flag isn't passed
+	// explicitly. Empty means every name is looked up (the feature is off).
 	MatchDomains []olmdns.MatchDomain `mapstructure:"match_domains_dns" json:"match_domains_dns"`
 
 	// PreferLocalRoutes, when enabled, adds tunnel routes with a high metric so

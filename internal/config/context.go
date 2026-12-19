@@ -40,3 +40,9 @@ func ConfigFromContext(ctx context.Context) *Config {
 	}
 	return logger
 }
+
+// LookupConfig returns the loaded configuration if one was set up.
+func LookupConfig(ctx context.Context) (*Config, bool) {
+	cfg, ok := ctx.Value(configCtxKey).(*Config)
+	return cfg, ok && cfg != nil
+}

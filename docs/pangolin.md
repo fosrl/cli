@@ -10,6 +10,7 @@ Pangolin CLI
 
 ### SEE ALSO
 
+* [pangolin api](pangolin_api.md)	 - Make an authenticated request to the Pangolin integration API
 * [pangolin apply](pangolin_apply.md)	 - Apply commands
 * [pangolin auth](pangolin_auth.md)	 - Authentication commands
 * [pangolin auth-daemon](pangolin_auth-daemon.md)	 - Start the auth daemon

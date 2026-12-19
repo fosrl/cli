@@ -3,6 +3,7 @@ package config
 import (
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"os/user"
 	"path/filepath"
@@ -31,6 +32,11 @@ type Config struct {
 	// SessionCookieName overrides the cookie name used for the CLI's session
 	// token. Empty means the API client's built-in default is used.
 	SessionCookieName string `mapstructure:"session_cookie_name" json:"session_cookie_name,omitempty"`
+
+	// APIEndpoint is the integration API URL `pangolin api` calls (for
+	// example https://api.example.com). Empty means Pangolin Cloud's when
+	// the logged-in account is on Pangolin Cloud.
+	APIEndpoint string `mapstructure:"api_endpoint" json:"api_endpoint,omitempty"`
 
 	// Orgs holds per-org overrides of Up, keyed by org ID. Precedence when
 	// connecting to an org: server settings > its entry here > Up.
@@ -116,6 +122,7 @@ var ConfigOptions = []string{
 	"up.exit_node_takes_precedence",
 	"up.mtu",
 	"session_cookie_name",
+	"api_endpoint",
 }
 
 // OrgConfigOptions is the registry of keys that can be set per org with
@@ -344,6 +351,16 @@ func (c *Config) SetKey(key, value string) error {
 	case "session_cookie_name":
 		c.SessionCookieName = value
 		c.v.Set(key, value)
+	case "api_endpoint":
+		endpoint := ""
+		if strings.TrimSpace(value) != "" {
+			var err error
+			if endpoint, err = NormalizeAPIEndpoint(value); err != nil {
+				return err
+			}
+		}
+		c.APIEndpoint = endpoint
+		c.v.Set(key, endpoint)
 	default:
 		return fmt.Errorf("unknown config key %q; supported keys: %s", key, strings.Join(SupportedConfigKeys(), ", "))
 	}
@@ -503,6 +520,11 @@ func (c *Config) GetKey(key string) (string, error) {
 		return strconv.Itoa(c.v.GetInt(key)), nil
 	case "session_cookie_name":
 		return c.SessionCookieName, nil
+	case "api_endpoint":
+		if c.APIEndpoint == "" {
+			return "", errConfigKeyUnset(key)
+		}
+		return c.APIEndpoint, nil
 	default:
 		return "", fmt.Errorf("unknown config key %q; supported keys: %s", key, strings.Join(SupportedConfigKeys(), ", "))
 	}
@@ -522,6 +544,27 @@ func parseMTU(value string) (int, error) {
 		return 0, fmt.Errorf("invalid MTU %q: must be between 576 and 65535", value)
 	}
 	return mtu, nil
+}
+
+// NormalizeAPIEndpoint turns an integration API URL given with or without
+// a scheme, trailing slash or /v1 suffix ("api.example.com",
+// "https://api.example.com/v1/") into https://host[:port][/prefix].
+func NormalizeAPIEndpoint(value string) (string, error) {
+	value = strings.TrimSpace(value)
+	if value == "" {
+		return "", errors.New("empty integration API URL")
+	}
+	if !strings.HasPrefix(value, "http://") && !strings.HasPrefix(value, "https://") {
+		value = "https://" + value
+	}
+	u, err := url.Parse(value)
+	if err != nil || u.Host == "" {
+		return "", fmt.Errorf("invalid integration API URL %q: expected a URL such as https://api.example.com", value)
+	}
+	u.Path = strings.TrimSuffix(strings.TrimSuffix(u.Path, "/"), "/v1")
+	u.RawQuery = ""
+	u.Fragment = ""
+	return strings.TrimSuffix(u.String(), "/"), nil
 }
 
 func parseBool(value string) (bool, error) {
@@ -555,6 +598,9 @@ func (c *Config) Save() error {
 	c.v.Set("companion_app_data_dirs", c.CompanionAppDataDirs)
 	if c.SessionCookieName != "" {
 		c.v.Set("session_cookie_name", c.SessionCookieName)
+	}
+	if c.APIEndpoint != "" {
+		c.v.Set("api_endpoint", c.APIEndpoint)
 	}
 
 	// Only persist up keys that were explicitly set so we do not write

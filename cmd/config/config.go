@@ -296,6 +296,9 @@ func dumpConfig(cfg *config.Config) error {
 	if cfg.SessionCookieName != "" {
 		out["session_cookie_name"] = cfg.SessionCookieName
 	}
+	if cfg.APIEndpoint != "" {
+		out["api_endpoint"] = cfg.APIEndpoint
+	}
 
 	up := map[string]any{}
 	if cfg.IsSet("up.tunnel_dns") {

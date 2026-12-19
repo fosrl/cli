@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/fosrl/cli/cmd/apicmd"
 	"github.com/fosrl/cli/cmd/apply"
 	"github.com/fosrl/cli/cmd/auth"
 	"github.com/fosrl/cli/cmd/auth/login"
@@ -58,6 +59,7 @@ func RootCommand(initResources bool) (*cobra.Command, error) {
 		cmd.AddCommand(authDaemonCmd)
 	}
 	cmd.AddCommand(apply.ApplyCommand())
+	cmd.AddCommand(apicmd.APICmd())
 	if companionCmd := companioncmd.CompanionCmd(); companionCmd != nil {
 		cmd.AddCommand(companionCmd)
 	}
@@ -130,11 +132,36 @@ func commandNeedsAuthInit(cmd *cobra.Command) bool {
 		return false
 	}
 	for c := cmd; c != nil; c = c.Parent() {
-		if c.Name() == "companion" || c.Name() == "config" {
+		if c.Name() == "companion" || c.Name() == "config" || isAPICommand(c) {
 			return false
 		}
 	}
 	return true
+}
+
+// isAPICommand reports whether cmd is `pangolin api` (not a subcommand of
+// it). It authenticates with an integration API key, not the account, and
+// its stdout must stay clean for scripts and agents, so it skips the
+// companion readiness check and the update notice.
+func isAPICommand(cmd *cobra.Command) bool {
+	return cmd.Name() == "api" && cmd.Parent() != nil && cmd.Parent().Parent() == nil
+}
+
+// usesAccountIfPresent reports whether cmd works without an account but
+// uses the active one (org, host) when there is one.
+func usesAccountIfPresent(cmd *cobra.Command) bool {
+	return commandHasAncestor(cmd, "config") || isUnderAPICommand(cmd)
+}
+
+// isUnderAPICommand reports whether cmd is `pangolin api` or one of its
+// subcommands.
+func isUnderAPICommand(cmd *cobra.Command) bool {
+	for c := cmd; c != nil; c = c.Parent() {
+		if isAPICommand(c) {
+			return true
+		}
+	}
+	return false
 }
 
 func commandNeedsCompanionReady(cmd *cobra.Command) bool {
@@ -224,13 +251,17 @@ func mainCommandPreRun(cmd *cobra.Command, args []string) error {
 		return fmt.Errorf("configuration not loaded")
 	}
 
-	if err := notice.ShowPending(cfg); err != nil {
-		logger.Debug("Failed to show pending notices: %v", err)
+	// Notices print to stdout, which `pangolin api` keeps for the response;
+	// they stay pending and show on the next other command.
+	if !isUnderAPICommand(cmd) {
+		if err := notice.ShowPending(cfg); err != nil {
+			logger.Debug("Failed to show pending notices: %v", err)
+		}
 	}
 
-	if commandHasAncestor(cmd, "config") {
-		// Config commands must work without an account (or with the desktop
-		// app not running), but use the active org when there is one.
+	if usesAccountIfPresent(cmd) {
+		// Config and api commands must work without an account (or with the
+		// desktop app not running), but use the active org when there is one.
 		if ctx, err := initAuthContext(cmd.Context(), cfg); err == nil {
 			cmd.SetContext(ctx)
 		} else {

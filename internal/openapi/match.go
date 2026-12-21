@@ -6,19 +6,20 @@ import (
 )
 
 // NormalizePath turns what someone typed (with or without a leading slash,
-// a /v1 prefix, a query string or a trailing slash) into a path comparable
+// an /api/v1 or /v1 prefix, a query string or a trailing slash) into a path comparable
 // with the spec's paths.
 func NormalizePath(p string) string {
 	if i := strings.IndexAny(p, "?#"); i >= 0 {
 		p = p[:i]
 	}
 	p = "/" + strings.Trim(p, "/")
-	if p == "/v1" {
-		return "/"
-	}
-	p = strings.TrimPrefix(p, "/v1/")
-	if !strings.HasPrefix(p, "/") {
-		p = "/" + p
+	for _, prefix := range []string{"/api/v1", "/v1"} {
+		if p == prefix {
+			return "/"
+		}
+		if rest, ok := strings.CutPrefix(p, prefix+"/"); ok {
+			return "/" + rest
+		}
 	}
 	return p
 }

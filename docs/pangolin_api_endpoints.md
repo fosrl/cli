@@ -1,11 +1,11 @@
 ## pangolin api endpoints
 
-List integration API endpoints, optionally filtered
+List API endpoints, optionally filtered
 
 ### Synopsis
 
-List the endpoints the server's integration API offers, read from the
-OpenAPI spec it publishes (no API key needed).
+List the documented endpoints of the Pangolin API on the server you are
+logged in to, read from the OpenAPI spec it publishes.
 
 Every term must match. A term starting with / matches endpoints whose path
 it fits or starts with, so concrete IDs work (/site/12, /org/acme). Any other
@@ -29,14 +29,13 @@ pangolin api endpoints [terms...] [flags]
 ### Options
 
 ```
-      --deprecated        Include deprecated endpoints
-      --endpoint string   Integration API URL, e.g. https://api.example.com (default: $PANGOLIN_API_ENDPOINT, the api_endpoint config key, or Pangolin Cloud)
-  -h, --help              help for endpoints
-      --refresh           Download the API spec again instead of using the cached copy
-      --tag string        Only list endpoints with this tag (e.g. Site, "Public Resource")
+      --deprecated   Include deprecated endpoints
+  -h, --help         help for endpoints
+      --refresh      Download the API spec again instead of using the cached copy
+      --tag string   Only list endpoints with this tag (e.g. Site, "Public Resource")
 ```
 
 ### SEE ALSO
 
-* [pangolin api](pangolin_api.md)	 - Make an authenticated request to the Pangolin integration API
+* [pangolin api](pangolin_api.md)	 - Make a request to the Pangolin API as the logged-in user
 

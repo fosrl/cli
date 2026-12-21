@@ -24,7 +24,7 @@ import (
 )
 
 type requestOpts struct {
-	connOpts
+	Org      string
 	Method   string
 	RawField []string
 	Field    []string
@@ -36,12 +36,16 @@ type requestOpts struct {
 	Verbose  bool
 }
 
-const apiLong = `Make an authenticated request to the Pangolin integration API and print the
+const apiLong = `Make a request to the Pangolin API as the logged-in user and print the
 response.
 
-<path> is an integration API path such as /org/{orgId}/sites; the /v1 prefix
-is optional. {orgId} is filled in from --org or the organization selected with
+<path> is an API path such as /org/{orgId}/sites; the /api/v1 prefix is
+optional. {orgId} is filled in from --org or the organization selected with
 ` + "`pangolin select org`" + `. Other {placeholders} must be replaced with real values.
+
+Requests go to the server you logged in to with ` + "`pangolin login`" + `, using your
+session, so they can do what you can do in the dashboard. Run
+` + "`pangolin select account`" + ` to use another account.
 
 The method is GET unless -X is given. Pangolin uses PUT to create and POST to
 update. With GET, -f/-F fields are sent as query parameters; with any other
@@ -53,20 +57,11 @@ as the body as-is.
                   JSON values, and @file reads a file (@- reads stdin)
   key[sub]=value  nests a field in an object; key[]=value appends to an array
 
-Authentication: the integration API takes an API key, not your
-` + "`pangolin login`" + ` session. Pass --api-key or set PANGOLIN_API_KEY to
-<id>.<secret> (create one in the dashboard under API Keys).
-
-Server: --endpoint, then PANGOLIN_API_ENDPOINT, then the api_endpoint config
-key. Without any of those, Pangolin Cloud (https://api.pangolin.net) is used
-when you are logged in to Pangolin Cloud or not logged in at all. Self-hosted
-servers must enable the integration API and set one of the three.
-
 The response body is printed to stdout. A reply with HTTP status 400 or
 above exits non-zero, and hints about the request are printed to stderr.
 
-Finding endpoints (no API key needed; the server's OpenAPI spec is fetched
-and cached for an hour):
+Finding endpoints (from the OpenAPI spec the server publishes at
+/api/v1/openapi.json, cached for an hour):
 
   pangolin api endpoints [terms...]   list endpoints, filtered by words or a path
   pangolin api describe METHOD PATH   parameters, body fields, response shape
@@ -99,7 +94,7 @@ func APICmd() *cobra.Command {
 
 	cmd := &cobra.Command{
 		Use:     "api <path>",
-		Short:   "Make an authenticated request to the Pangolin integration API",
+		Short:   "Make a request to the Pangolin API as the logged-in user",
 		Long:    apiLong,
 		Example: apiExample,
 		Args:    cobra.ExactArgs(1),
@@ -108,7 +103,6 @@ func APICmd() *cobra.Command {
 		},
 	}
 
-	addConnFlags(cmd, &opts.connOpts)
 	cmd.Flags().StringVar(&opts.Org, "org", "", "Organization ID for {orgId} in the path (default: the selected organization)")
 	cmd.Flags().StringVarP(&opts.Method, "method", "X", "GET", "HTTP method (Pangolin uses PUT to create and POST to update)")
 	cmd.Flags().StringArrayVarP(&opts.RawField, "raw-field", "f", nil, "Add a string field `key=value` (repeatable)")
@@ -124,11 +118,6 @@ func APICmd() *cobra.Command {
 	cmd.AddCommand(describeCmd())
 
 	return cmd
-}
-
-func addConnFlags(cmd *cobra.Command, opts *connOpts) {
-	cmd.Flags().StringVar(&opts.Endpoint, "endpoint", "", "Integration API URL, e.g. https://api.example.com (default: $"+envEndpoint+", the api_endpoint config key, or Pangolin Cloud)")
-	cmd.Flags().StringVar(&opts.APIKey, "api-key", "", "Integration API key <id>.<secret> (default: $"+envAPIKey+")")
 }
 
 var placeholderRe = regexp.MustCompile(`\{[A-Za-z0-9_]+\}`)
@@ -156,24 +145,27 @@ func fillPath(path, org string) (string, error) {
 	return path, nil
 }
 
-// requestPath turns the <path> argument into the path under /v1, keeping
-// any query string.
-func requestPath(arg, endpoint string) (string, error) {
+// requestPath turns the <path> argument into the path under /api/v1,
+// keeping any query string. A full URL must be on the logged-in server.
+func requestPath(arg, baseURL string) (string, error) {
 	if strings.HasPrefix(arg, "http://") || strings.HasPrefix(arg, "https://") {
-		rest, ok := strings.CutPrefix(arg, endpoint)
-		if !ok {
-			return "", fmt.Errorf("%s is not on the integration API at %s: pass a path such as /org/{orgId}/sites, or --endpoint", arg, endpoint)
+		rest, ok := strings.CutPrefix(arg, baseURL)
+		if !ok || (rest != "" && rest[0] != '/' && rest[0] != '?') {
+			return "", fmt.Errorf("%s is not on the server you are logged in to (%s): pass a path such as /org/{orgId}/sites", arg, baseURL)
 		}
 		arg = rest
 	}
 	path, query, _ := strings.Cut(arg, "?")
-	path = "/" + strings.TrimLeft(path, "/")
-	if path == "/v1" {
-		path = "/"
-	}
-	path = strings.TrimPrefix(path, "/v1/")
-	if !strings.HasPrefix(path, "/") {
-		path = "/" + path
+	path = "/" + strings.Trim(path, "/")
+	for _, prefix := range []string{"/api/v1", "/v1"} {
+		if path == prefix {
+			path = "/"
+			break
+		}
+		if rest, ok := strings.CutPrefix(path, prefix+"/"); ok {
+			path = "/" + rest
+			break
+		}
 	}
 	if query != "" {
 		path += "?" + query
@@ -192,20 +184,16 @@ func runRequest(cmd *cobra.Command, opts requestOpts, pathArg string) error {
 		return fmt.Errorf("unsupported method %q", opts.Method)
 	}
 
-	endpoint, err := resolveEndpoint(ctx, opts.connOpts)
-	if err != nil {
-		return err
-	}
-	apiKey, err := resolveAPIKey(opts.connOpts)
+	sess, err := currentSession(ctx)
 	if err != nil {
 		return err
 	}
 
 	org := opts.Org
 	if org == "" {
-		org = activeOrgID(ctx)
+		org = sess.orgID
 	}
-	path, err := requestPath(pathArg, endpoint)
+	path, err := requestPath(pathArg, sess.baseURL)
 	if err != nil {
 		return err
 	}
@@ -225,7 +213,7 @@ func runRequest(cmd *cobra.Command, opts requestOpts, pathArg string) error {
 		return err
 	}
 
-	u, err := url.Parse(endpoint + "/v1" + path)
+	u, err := url.Parse(sess.baseURL + path)
 	if err != nil {
 		return fmt.Errorf("invalid path: %w", err)
 	}
@@ -269,7 +257,8 @@ func runRequest(cmd *cobra.Command, opts requestOpts, pathArg string) error {
 	}
 	req.Header.Set("Accept", "application/json")
 	req.Header.Set("User-Agent", userAgent())
-	req.Header.Set("Authorization", "Bearer "+apiKey)
+	// The session cookie, and the CSRF header every non-GET request needs.
+	sess.client.Session.ApplyToRequest(req)
 	if hasBody {
 		req.Header.Set("Content-Type", "application/json")
 	}
@@ -310,7 +299,7 @@ func runRequest(cmd *cobra.Command, opts requestOpts, pathArg string) error {
 
 	message := errorMessage(respBody)
 	if !opts.NoHints {
-		writeHints(ctx, stderr, endpoint, method, path, resp.StatusCode, message)
+		writeHints(ctx, stderr, sess.baseURL, method, path, resp.StatusCode, message)
 	}
 	if message != "" {
 		return fmt.Errorf("HTTP %d: %s", resp.StatusCode, message)
@@ -358,44 +347,58 @@ func writeBody(w io.Writer, body []byte) {
 	}
 }
 
-// errorMessage pulls "message" out of a Pangolin error reply.
+// errorMessage pulls the reason out of a Pangolin error reply: "message",
+// or "error" when it is a string (the CSRF check replies that way).
 func errorMessage(body []byte) string {
 	var reply struct {
 		Message string `json:"message"`
+		Error   any    `json:"error"`
 	}
-	if json.Unmarshal(body, &reply) == nil {
-		return strings.TrimSpace(reply.Message)
+	if json.Unmarshal(body, &reply) != nil {
+		return ""
+	}
+	if m := strings.TrimSpace(reply.Message); m != "" {
+		return m
+	}
+	if e, ok := reply.Error.(string); ok {
+		return strings.TrimSpace(e)
 	}
 	return ""
 }
 
-// writeHints explains a failed request using the spec: whether the path
-// exists, which methods it takes and which command describes it.
-func writeHints(ctx context.Context, w io.Writer, endpoint, method, path string, status int, message string) {
+// writeHints explains a failed request: the session for 401 and 403, and
+// for 400 and 404 what the spec says about the path. The spec only lists
+// documented endpoints, so a path missing from it is only called unknown
+// when the server also replied 404.
+func writeHints(ctx context.Context, w io.Writer, baseURL, method, path string, status int, message string) {
 	switch status {
 	case http.StatusUnauthorized:
-		fmt.Fprintf(w, "hint: the API key was not accepted. Check %s (or --api-key) is <id>.<secret> and was created on %s.\n", envAPIKey, endpoint)
+		fmt.Fprintln(w, "hint: your session has expired or was revoked. Run `pangolin login` and try again.")
 		return
 	case http.StatusForbidden:
-		fmt.Fprintln(w, "hint: the API key does not have permission for this. Organization API keys only get the actions ticked when they were created, and only for their own organization; some endpoints need a root API key.")
+		fmt.Fprintln(w, "hint: your roles in this organization don't allow this, or the object belongs to an organization you can't access.")
+		return
+	case http.StatusBadRequest, http.StatusNotFound, http.StatusUnprocessableEntity:
+	default:
+		return
 	}
 
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	spec, err := specLoader(endpoint, false, nil).Load(ctx)
+	spec, err := specLoader(baseURL, false, nil).Load(ctx)
 	if err != nil {
 		return
 	}
 
 	op, template := spec.Resolve(method, path)
 	switch {
-	case template == "":
-		fmt.Fprintf(w, "hint: no integration API endpoint matches %s. Search with `pangolin api endpoints <word>`.\n", openapi.NormalizePath(path))
-	case op == nil:
+	case template == "" && status == http.StatusNotFound:
+		fmt.Fprintf(w, "hint: no documented endpoint matches %s. Search with `pangolin api endpoints <word>`.\n", openapi.NormalizePath(path))
+	case template != "" && op == nil && status == http.StatusNotFound:
 		fmt.Fprintf(w, "hint: %s takes %s, not %s. See `pangolin api describe %s`.\n", template, strings.Join(spec.MethodsFor(template), ", "), method, template)
-	case status == http.StatusBadRequest || status == http.StatusUnprocessableEntity:
+	case op != nil && status != http.StatusNotFound:
 		fmt.Fprintf(w, "hint: see the fields %s %s takes with `pangolin api describe %s %s`.\n", method, template, method, template)
-	case status == http.StatusNotFound && message == "":
+	case op != nil && message == "":
 		fmt.Fprintf(w, "hint: this is %s %s; check that the IDs in the path exist.\n", method, template)
 	}
 }

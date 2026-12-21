@@ -119,10 +119,13 @@ func (l *Loader) download(ctx context.Context) ([]byte, error) {
 		return nil, fmt.Errorf("failed to read the API spec from %s: %w", l.SpecURL, err)
 	}
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("failed to fetch the API spec from %s: HTTP %d (is the integration API enabled, and is this its URL?)", l.SpecURL, resp.StatusCode)
+		if resp.StatusCode == http.StatusNotFound {
+			return nil, fmt.Errorf("%s was not found: this Pangolin server does not publish its API spec yet (update the server)", l.SpecURL)
+		}
+		return nil, fmt.Errorf("failed to fetch the API spec from %s: HTTP %d", l.SpecURL, resp.StatusCode)
 	}
 	if ct := resp.Header.Get("Content-Type"); ct != "" && !strings.Contains(ct, "json") {
-		return nil, fmt.Errorf("%s returned %s, not JSON: check that this is the integration API URL (e.g. https://api.example.com), not the dashboard", l.SpecURL, ct)
+		return nil, fmt.Errorf("%s returned %s, not JSON: this Pangolin server does not publish its API spec yet (update the server)", l.SpecURL, ct)
 	}
 	return data, nil
 }

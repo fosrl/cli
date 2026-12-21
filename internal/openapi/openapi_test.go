@@ -105,6 +105,8 @@ func TestNormalizePath(t *testing.T) {
 		"/v1/site/12/":        "/site/12",
 		"/site/12?x=1":        "/site/12",
 		"/v1":                 "/",
+		"/api/v1/site/12":     "/site/12",
+		"api/v1":              "/",
 		"/org/{orgId}/sites":  "/org/{orgId}/sites",
 		"v1/org/acme/sites#a": "/org/acme/sites",
 	}

@@ -23,7 +23,6 @@ Supported keys:
   up.exit_node_takes_precedence
   up.mtu
   session_cookie_name
-  api_endpoint
 
 Per-organization only:
   up.exit_node_resource_id

@@ -225,12 +225,8 @@ func (c *Client) SetToken(token string) {
 
 // WithIntegrationAPIKey clones the current client and switches it to use
 // integration API key authentication against the provided endpoint.
-func (c *Client) WithIntegrationAPIKey(hostname, apiKey string) (*Client, error) {
-	baseURL := hostname
-	if !strings.HasPrefix(baseURL, "http://") && !strings.HasPrefix(baseURL, "https://") {
-		baseURL = "https://" + baseURL
-	}
-	baseURL = strings.TrimSuffix(baseURL, "/") + "/v1"
+func (c *Client) WithIntegrationAPIKey(endpoint, apiKey string) (*Client, error) {
+	baseURL := IntegrationAPIBaseURL(endpoint)
 
 	sess := NewIntegrationAPIKeySession()
 	sess.APIKey = apiKey
@@ -1063,4 +1059,23 @@ func (c *Client) ApplyBlueprint(orgID string, name string, blueprint string) (*A
 		return nil, err
 	}
 	return &response, nil
+}
+
+// IntegrationAPIBaseURL turns an --endpoint value into the integration API's
+// base URL. An endpoint with a path is already the base URL and is used as
+// given, for example https://pangolin.example.com/api/v1/integration or
+// https://api.pangolin.net/v1. A bare host is an integration API host from
+// before Pangolin served the API from the dashboard domain, and gets /v1
+// appended, so https://api.example.com becomes https://api.example.com/v1.
+func IntegrationAPIBaseURL(endpoint string) string {
+	baseURL := strings.TrimSpace(endpoint)
+	if !strings.HasPrefix(baseURL, "http://") && !strings.HasPrefix(baseURL, "https://") {
+		baseURL = "https://" + baseURL
+	}
+	baseURL = strings.TrimRight(baseURL, "/")
+
+	if u, err := url.Parse(baseURL); err == nil && u.Path != "" {
+		return baseURL
+	}
+	return baseURL + "/v1"
 }

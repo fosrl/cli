@@ -12,8 +12,8 @@ require (
 	github.com/charmbracelet/huh v1.0.1
 	github.com/charmbracelet/lipgloss v1.1.1
 	github.com/creack/pty v1.1.24
-	github.com/fosrl/newt v1.22.2
-	github.com/fosrl/olm v1.11.2
+	github.com/fosrl/newt v1.23.0
+	github.com/fosrl/olm v1.12.0
 	github.com/mattn/go-isatty v0.0.24
 	github.com/muesli/cancelreader v0.2.2
 	github.com/pelletier/go-toml/v2 v2.4.3
@@ -25,6 +25,8 @@ require (
 	golang.org/x/sys v0.51.0
 	golang.org/x/term v0.48.0
 )
+
+require github.com/klauspost/compress v1.20.1 // indirect
 
 require (
 	github.com/atotto/clipboard v0.1.4 // indirect

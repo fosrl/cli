@@ -80,10 +80,10 @@ github.com/erikgeiser/coninput v0.0.0-20211004153227-1c3628e74d0f h1:Y/CXytFA4m6
 github.com/erikgeiser/coninput v0.0.0-20211004153227-1c3628e74d0f/go.mod h1:vw97MGsxSvLiUE2X8qFplwetxpGLQrlU1Q9AUEIzCaM=
 github.com/felixge/httpsnoop v1.1.0 h1:3YtUj32ZZkqZtt3sZZsClsymw/QDuVfpNhoA31zeORc=
 github.com/felixge/httpsnoop v1.1.0/go.mod h1:Zqxgdd+1Rkcz8euOqdr7lqgCRJztwr5hp9vDSi5UZCE=
-github.com/fosrl/newt v1.22.2 h1:64pNzAiifs6sS3OI6fNP07wPs3NvKt1NTtqq5ZCUECg=
-github.com/fosrl/newt v1.22.2/go.mod h1:elFS61M90NoPS6UBzeNAgpo10ZBbgFkM+QauRtqPB7s=
-github.com/fosrl/olm v1.11.2 h1:glSQO2xMSVxlsJNPO8OL9lSnHfg1IJJEXpKyWuFC9Fw=
-github.com/fosrl/olm v1.11.2/go.mod h1:ofKs0HZHVfZcLoy497c0CMt7O9t+HHMoSBiLDpnx0Zw=
+github.com/fosrl/newt v1.23.0 h1:heQLtE/f8urNLiH/f6VaYH4qzv0Rf4LpaQvE/RiGvhI=
+github.com/fosrl/newt v1.23.0/go.mod h1:elFS61M90NoPS6UBzeNAgpo10ZBbgFkM+QauRtqPB7s=
+github.com/fosrl/olm v1.12.0 h1:Y5REruxeWPZIGhJMXUM3eXhWoC1qz0eGbY2EEBlKEMs=
+github.com/fosrl/olm v1.12.0/go.mod h1:GbSn9oJxizcMe+Q73fdNH0HWXDfe5MXKQmv132M/2JU=
 github.com/frankban/quicktest v1.14.6 h1:7Xjx+VpznH+oBnejlPUj8oUpdxnVs4f8XU8WnHkI4W8=
 github.com/frankban/quicktest v1.14.6/go.mod h1:4ptaffx2x8+WTWXmUCuVU6aPUX1/Mz7zb5vbUoiM6w0=
 github.com/fsnotify/fsnotify v1.10.1 h1:b0/UzAf9yR5rhf3RPm9gf3ehBPpf0oZKIjtpKrx59Ho=

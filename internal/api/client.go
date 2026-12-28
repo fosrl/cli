@@ -152,7 +152,7 @@ func (c *Client) request(method, endpoint string, payload interface{}, result in
 	// Parse the API response structure
 	var apiResp APIResponse
 	if err := json.Unmarshal(bodyBytes, &apiResp); err != nil {
-		return fmt.Errorf("failed to unmarshal response: %w", err)
+		return nonJSONResponseError(resp.StatusCode, bodyBytes)
 	}
 
 	// Check if the response indicates an error (based on error/success fields)
@@ -225,12 +225,8 @@ func (c *Client) SetToken(token string) {
 
 // WithIntegrationAPIKey clones the current client and switches it to use
 // integration API key authentication against the provided endpoint.
-func (c *Client) WithIntegrationAPIKey(hostname, apiKey string) (*Client, error) {
-	baseURL := hostname
-	if !strings.HasPrefix(baseURL, "http://") && !strings.HasPrefix(baseURL, "https://") {
-		baseURL = "https://" + baseURL
-	}
-	baseURL = strings.TrimSuffix(baseURL, "/") + "/v1"
+func (c *Client) WithIntegrationAPIKey(endpoint, apiKey string) (*Client, error) {
+	baseURL := IntegrationAPIBaseURL(endpoint)
 
 	sess := NewIntegrationAPIKeySession()
 	sess.APIKey = apiKey
@@ -713,12 +709,35 @@ func createHTTPClient(timeout time.Duration) *http.Client {
 }
 
 // parseAPIResponseBody parses the response body into an APIResponse struct
-func parseAPIResponseBody(bodyBytes []byte) (*APIResponse, error) {
+func parseAPIResponseBody(bodyBytes []byte, statusCode int) (*APIResponse, error) {
 	var apiResp APIResponse
 	if err := json.Unmarshal(bodyBytes, &apiResp); err != nil {
-		return nil, fmt.Errorf("failed to unmarshal response: %w", err)
+		return nil, nonJSONResponseError(statusCode, bodyBytes)
 	}
 	return &apiResp, nil
+}
+
+// nonJSONBodySnippetLen is how much of a non-JSON reply's body an error shows.
+const nonJSONBodySnippetLen = 100
+
+// nonJSONResponseError describes a reply that isn't the API's JSON, such as a
+// reverse proxy's 404 or 502 page, by its HTTP status and the start of its
+// body, so the error points at the proxy rather than at a JSON syntax error.
+func nonJSONResponseError(statusCode int, body []byte) error {
+	msg := fmt.Sprintf("HTTP %d", statusCode)
+	if text := http.StatusText(statusCode); text != "" {
+		msg += " " + text
+	}
+	msg += ", response is not JSON"
+
+	snippet := strings.Join(strings.Fields(string(body)), " ")
+	if runes := []rune(snippet); len(runes) > nonJSONBodySnippetLen {
+		snippet = strings.TrimSpace(string(runes[:nonJSONBodySnippetLen])) + "..."
+	}
+	if snippet != "" {
+		msg += ": " + snippet
+	}
+	return errors.New(msg)
 }
 
 // createErrorResponse creates an ErrorResponse from an APIResponse and HTTP status code
@@ -845,7 +864,7 @@ func LoginWithCookie(client *Client, req LoginRequest) (*LoginResponse, string, 
 	}
 
 	// Parse the API response
-	apiResp, err := parseAPIResponseBody(bodyBytes)
+	apiResp, err := parseAPIResponseBody(bodyBytes, resp.StatusCode)
 	if err != nil {
 		return nil, "", err
 	}
@@ -919,7 +938,7 @@ func StartDeviceWebAuth(client *Client, req DeviceWebAuthStartRequest) (*DeviceW
 	}
 
 	// Parse the API response
-	apiResp, err := parseAPIResponseBody(bodyBytes)
+	apiResp, err := parseAPIResponseBody(bodyBytes, resp.StatusCode)
 	if err != nil {
 		return nil, err
 	}
@@ -977,7 +996,7 @@ func PollDeviceWebAuth(client *Client, code string) (*DeviceWebAuthPollResponse,
 	}
 
 	// Parse the API response
-	apiResp, err := parseAPIResponseBody(bodyBytes)
+	apiResp, err := parseAPIResponseBody(bodyBytes, resp.StatusCode)
 	if err != nil {
 		return nil, "", err
 	}
@@ -1040,4 +1059,23 @@ func (c *Client) ApplyBlueprint(orgID string, name string, blueprint string) (*A
 		return nil, err
 	}
 	return &response, nil
+}
+
+// IntegrationAPIBaseURL turns an --endpoint value into the integration API's
+// base URL. An endpoint with a path is already the base URL and is used as
+// given, for example https://pangolin.example.com/api/v1/integration or
+// https://api.pangolin.net/v1. A bare host is an integration API host from
+// before Pangolin served the API from the dashboard domain, and gets /v1
+// appended, so https://api.example.com becomes https://api.example.com/v1.
+func IntegrationAPIBaseURL(endpoint string) string {
+	baseURL := strings.TrimSpace(endpoint)
+	if !strings.HasPrefix(baseURL, "http://") && !strings.HasPrefix(baseURL, "https://") {
+		baseURL = "https://" + baseURL
+	}
+	baseURL = strings.TrimRight(baseURL, "/")
+
+	if u, err := url.Parse(baseURL); err == nil && u.Path != "" {
+		return baseURL
+	}
+	return baseURL + "/v1"
 }

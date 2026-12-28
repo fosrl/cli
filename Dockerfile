@@ -1,4 +1,6 @@
-FROM public.ecr.aws/docker/library/golang:1.27-alpine AS builder
+# Mirrors of docker.io/library images, kept in sync by
+# .github/workflows/mirror-images.yml (avoids Docker Hub / ECR pull rate limits)
+FROM ghcr.io/fosrl/cli/golang:1.27-alpine AS builder
 
 # Install git and ca-certificates
 RUN apk --no-cache add ca-certificates git tzdata
@@ -21,7 +23,7 @@ RUN NEWT_VERSION=$(go list -m -f '{{.Version}}' github.com/fosrl/newt | sed 's/^
     OLM_VERSION=$(go list -m -f '{{.Version}}' github.com/fosrl/olm | sed 's/^v//') && \
     CGO_ENABLED=0 GOOS=linux go build -ldflags="-s -w -X github.com/fosrl/cli/internal/version.Version=${VERSION} -X github.com/fosrl/cli/internal/version.NewtVersionOverride=${NEWT_VERSION} -X github.com/fosrl/cli/internal/version.OlmVersionOverride=${OLM_VERSION}" -o /pangolin-cli
 
-FROM public.ecr.aws/docker/library/alpine:3.23 AS runner
+FROM ghcr.io/fosrl/cli/alpine:3.23 AS runner
 
 RUN apk --no-cache add ca-certificates tzdata iputils
 

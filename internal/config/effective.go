@@ -107,7 +107,7 @@ func serverValue(s *ClientSettings, key string) string {
 	case "up.upstream_dns":
 		return strings.Join(s.UpstreamDNS(), ",")
 	case "up.match_domains_dns":
-		return strings.Join(s.MatchDomains, ",")
+		return FormatMatchDomains(s.ManagedMatchDomains())
 	case "up.prefer_local_routes":
 		return formatBool(s.PreferLocalRoutes)
 	case "up.exit_node_takes_precedence":

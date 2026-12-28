@@ -350,6 +350,16 @@ func (c *Client) GetOrg(orgID string) (*GetOrgResponse, error) {
 	return &response, nil
 }
 
+// DeleteOrg permanently deletes an organization and everything in it. The
+// server only allows this for the organization's owner.
+func (c *Client) DeleteOrg(orgID string) error {
+	if strings.TrimSpace(orgID) == "" {
+		return fmt.Errorf("org id is required")
+	}
+	var response EmptyResponse
+	return c.Delete(fmt.Sprintf("/org/%s", url.PathEscape(orgID)), &response)
+}
+
 // CheckOrgUserAccess checks if a user has access to an organization
 func (c *Client) CheckOrgUserAccess(orgID, userID string) (*CheckOrgUserAccessResponse, error) {
 	path := fmt.Sprintf("/org/%s/user/%s/check", orgID, userID)

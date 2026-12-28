@@ -14,6 +14,7 @@ import (
 	companioncmd "github.com/fosrl/cli/cmd/companion"
 	configcmd "github.com/fosrl/cli/cmd/config"
 	"github.com/fosrl/cli/cmd/configure"
+	deletecmd "github.com/fosrl/cli/cmd/delete"
 	"github.com/fosrl/cli/cmd/down"
 	"github.com/fosrl/cli/cmd/list"
 	"github.com/fosrl/cli/cmd/logs"
@@ -63,6 +64,7 @@ func RootCommand(initResources bool) (*cobra.Command, error) {
 	}
 	cmd.AddCommand(selectcmd.SelectCmd())
 	cmd.AddCommand(list.ListCmd())
+	cmd.AddCommand(deletecmd.DeleteCmd())
 	cmd.AddCommand(configcmd.ConfigCmd())
 	cmd.AddCommand(configure.ConfigureCmd())
 

@@ -26,7 +26,7 @@ require (
 	golang.org/x/term v0.48.0
 )
 
-require github.com/klauspost/compress v1.20.1 // indirect
+require github.com/klauspost/compress v1.20.2 // indirect
 
 require (
 	github.com/atotto/clipboard v0.1.4 // indirect

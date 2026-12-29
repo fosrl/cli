@@ -65,6 +65,9 @@ func RunExec(opts RunOpts) (int, error) {
 		defer cleanup()
 	}
 
+	if opts.LegacyProtocol {
+		opts.LegacyProtocol = supportsLegacyFlag(scpPath)
+	}
 	argv := buildExecSCPArgs(scpPath, opts, keyPath, certPath)
 	cmd := exec.Command(argv[0], argv[1:]...)
 	cmd.Stdin = os.Stdin

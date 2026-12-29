@@ -26,6 +26,9 @@ func buildExecSCPArgs(scpPath string, opts RunOpts, keyPath, certPath string) []
 	if opts.Port > 0 {
 		args = append(args, "-P", strconv.Itoa(opts.Port))
 	}
+	if opts.LegacyProtocol {
+		args = append(args, legacyProtocolFlag)
+	}
 	args = append(args, opts.Passthrough.Options...)
 	args = append(args, rewriteSCPOperands(opts)...)
 	return args

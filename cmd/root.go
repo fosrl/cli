@@ -5,7 +5,9 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 
+	"github.com/fosrl/cli/cmd/apicmd"
 	"github.com/fosrl/cli/cmd/apply"
 	"github.com/fosrl/cli/cmd/auth"
 	"github.com/fosrl/cli/cmd/auth/login"
@@ -58,6 +60,7 @@ func RootCommand(initResources bool) (*cobra.Command, error) {
 		cmd.AddCommand(authDaemonCmd)
 	}
 	cmd.AddCommand(apply.ApplyCommand())
+	cmd.AddCommand(apicmd.APICmd())
 	if companionCmd := companioncmd.CompanionCmd(); companionCmd != nil {
 		cmd.AddCommand(companionCmd)
 	}
@@ -135,6 +138,24 @@ func commandNeedsAuthInit(cmd *cobra.Command) bool {
 		}
 	}
 	return true
+}
+
+// isUnderAPICommand reports whether cmd is `pangolin api` or one of its
+// subcommands. Their stdout carries API responses for scripts and agents,
+// so they skip the notices and update check that print there.
+func isUnderAPICommand(cmd *cobra.Command) bool {
+	for c := cmd; c != nil; c = c.Parent() {
+		if c.Name() == "api" && c.Parent() != nil && c.Parent().Parent() == nil {
+			return true
+		}
+	}
+	return false
+}
+
+// usesAPIKey reports whether cmd is a `pangolin api` command run with an
+// integration API key (PANGOLIN_API_KEY) instead of the login.
+func usesAPIKey(cmd *cobra.Command) bool {
+	return isUnderAPICommand(cmd) && strings.TrimSpace(os.Getenv("PANGOLIN_API_KEY")) != ""
 }
 
 func commandNeedsCompanionReady(cmd *cobra.Command) bool {
@@ -224,13 +245,18 @@ func mainCommandPreRun(cmd *cobra.Command, args []string) error {
 		return fmt.Errorf("configuration not loaded")
 	}
 
-	if err := notice.ShowPending(cfg); err != nil {
-		logger.Debug("Failed to show pending notices: %v", err)
+	// Notices print to stdout, which `pangolin api` keeps for the response;
+	// they stay pending and show on the next other command.
+	if !isUnderAPICommand(cmd) {
+		if err := notice.ShowPending(cfg); err != nil {
+			logger.Debug("Failed to show pending notices: %v", err)
+		}
 	}
 
-	if commandHasAncestor(cmd, "config") {
-		// Config commands must work without an account (or with the desktop
-		// app not running), but use the active org when there is one.
+	if commandHasAncestor(cmd, "config") || usesAPIKey(cmd) {
+		// Config commands, and `pangolin api` with an API key, must work
+		// without an account (or with the desktop app not running), but use
+		// the active account's org and server when there is one.
 		if ctx, err := initAuthContext(cmd.Context(), cfg); err == nil {
 			cmd.SetContext(ctx)
 		} else {
@@ -259,6 +285,12 @@ func mainCommandPreRun(cmd *cobra.Command, args []string) error {
 	}
 
 	ensureRuntimeDirs(cfg)
+
+	// The update notice prints to stdout, which `pangolin api` keeps for
+	// the response.
+	if isUnderAPICommand(cmd) {
+		return nil
+	}
 
 	// Check for updates asynchronously
 	if !cfg.DisableUpdateCheck {

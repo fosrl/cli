@@ -125,3 +125,25 @@ func mustMarshalOrgs(t *testing.T, orgs []api.Org) string {
 
 	return string(b)
 }
+
+func TestIsRateLimited(t *testing.T) {
+	for status, want := range map[int]bool{http.StatusTooManyRequests: true, http.StatusInternalServerError: false} {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(status)
+			fmt.Fprintf(w, `{"data":null,"success":false,"error":true,"message":"nope","status":%d}`, status)
+		}))
+		client, err := api.InitClient(srv.URL, "", "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, _, err = api.PollDeviceWebAuth(client, "ABCD-1234")
+		srv.Close()
+		if err == nil || isRateLimited(err) != want {
+			t.Errorf("status %d: isRateLimited(%v) = %v, want %v", status, err, isRateLimited(err), want)
+		}
+	}
+	if isRateLimited(nil) {
+		t.Error("no error must not count as rate limited")
+	}
+}

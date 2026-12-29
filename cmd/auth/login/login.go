@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"errors"
 	"fmt"
+	"net/http"
 	"net/url"
 	"os"
 	"strings"
@@ -141,7 +142,8 @@ func loginWithWeb(hostname string, sessionCookieName string, knownEmail string) 
 	}()
 
 	// Poll for verification (starts immediately, doesn't wait for Enter)
-	pollInterval := 1 * time.Second
+	// The server allows 60 polls per code per minute, so stay well below that
+	pollInterval := 2 * time.Second
 	startTime := time.Now()
 	maxPollDuration := 5 * time.Minute
 
@@ -166,6 +168,11 @@ func loginWithWeb(hostname string, sessionCookieName string, knownEmail string) 
 		pollResp, message, err := api.PollDeviceWebAuth(loginClient, code)
 		// print debug info
 		logger.Debug("Polling response: %+v, message: %s, err: %v", pollResp, message, err)
+		if isRateLimited(err) {
+			// The code is still valid, so keep waiting for the approval
+			time.Sleep(rateLimitedPollDelay)
+			continue
+		}
 		if err != nil {
 			logger.Error("Error polling device web auth: %v", err)
 			return "", fmt.Errorf("failed to poll device web auth: %w", err)
@@ -190,6 +197,15 @@ func loginWithWeb(hostname string, sessionCookieName string, knownEmail string) 
 		// Wait before next poll
 		time.Sleep(pollInterval)
 	}
+}
+
+// rateLimitedPollDelay is how long to wait after the server refuses a poll for
+// being over its rate limit.
+const rateLimitedPollDelay = 10 * time.Second
+
+func isRateLimited(err error) bool {
+	var apiErr *api.ErrorResponse
+	return errors.As(err, &apiErr) && apiErr.Status == http.StatusTooManyRequests
 }
 
 type LoginCmdOpts struct {

@@ -26,6 +26,7 @@ type ClientConfig struct {
 	APIKey            string
 	SessionCookieName string
 	CSRFToken         string
+	TLSClientCert     string
 }
 
 // NewClient creates a new API client with the provided configuration
@@ -57,6 +58,12 @@ func NewClient(config ClientConfig) (*Client, error) {
 		AgentName:  config.AgentName,
 		Session:    session,
 		HTTPClient: &HTTPClient{Timeout: 30 * time.Second},
+	}
+
+	if config.TLSClientCert != "" {
+		if err := client.SetTLSClientCert(config.TLSClientCert); err != nil {
+			return nil, err
+		}
 	}
 
 	return client, nil
@@ -129,9 +136,7 @@ func (c *Client) request(method, endpoint string, payload interface{}, result in
 	}
 
 	// Create HTTP client and execute request
-	httpClient := &http.Client{
-		Timeout: c.HTTPClient.Timeout,
-	}
+	httpClient := c.HTTPClient.newHTTPClient(c.HTTPClient.Timeout)
 
 	resp, err := httpClient.Do(req)
 	if err != nil {
@@ -591,9 +596,7 @@ func (c *Client) GetOlmClientSettings(olmID, secret, orgID string) (*OlmClientSe
 // TestConnection tests the connection to the API server
 func (c *Client) TestConnection() (bool, error) {
 	// Create a temporary client with shorter timeout for connection test
-	testClient := &http.Client{
-		Timeout: 10 * time.Second,
-	}
+	testClient := c.HTTPClient.newHTTPClient(10 * time.Second)
 
 	// Use HEAD request to test connection
 	fullURL := c.BaseURL
@@ -620,9 +623,7 @@ func (c *Client) TestConnection() (bool, error) {
 // Returns false with error if server is unreachable or returns other status codes
 func (c *Client) CheckHealth() (bool, error) {
 	// Create a temporary client with shorter timeout for health check
-	testClient := &http.Client{
-		Timeout: 10 * time.Second,
-	}
+	testClient := c.HTTPClient.newHTTPClient(10 * time.Second)
 
 	// Use GET request to root endpoint
 	fullURL := c.BaseURL
@@ -837,7 +838,7 @@ func LoginWithCookie(client *Client, req LoginRequest) (*LoginResponse, string, 
 	client.Session.ApplyToRequest(httpReq)
 
 	// Execute request
-	httpClient := createHTTPClient(client.HTTPClient.Timeout)
+	httpClient := client.HTTPClient.newHTTPClient(client.HTTPClient.Timeout)
 	resp, err := httpClient.Do(httpReq)
 	if err != nil {
 		return nil, "", fmt.Errorf("request failed: %w", err)
@@ -924,7 +925,7 @@ func StartDeviceWebAuth(client *Client, req DeviceWebAuthStartRequest) (*DeviceW
 	client.Session.ApplyToRequest(httpReq)
 
 	// Execute request
-	httpClient := createHTTPClient(client.HTTPClient.Timeout)
+	httpClient := client.HTTPClient.newHTTPClient(client.HTTPClient.Timeout)
 	resp, err := httpClient.Do(httpReq)
 	if err != nil {
 		return nil, fmt.Errorf("request failed: %w", err)
@@ -982,7 +983,7 @@ func PollDeviceWebAuth(client *Client, code string) (*DeviceWebAuthPollResponse,
 	client.Session.ApplyToRequest(httpReq)
 
 	// Execute request
-	httpClient := createHTTPClient(client.HTTPClient.Timeout)
+	httpClient := client.HTTPClient.newHTTPClient(client.HTTPClient.Timeout)
 	resp, err := httpClient.Do(httpReq)
 	if err != nil {
 		return nil, "", fmt.Errorf("request failed: %w", err)

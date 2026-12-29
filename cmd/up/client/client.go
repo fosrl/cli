@@ -552,6 +552,13 @@ func clientUpMain(cmd *cobra.Command, opts *ClientUpCmdOpts, extraArgs []string)
 		}
 	}
 
+	if opts.TlsClientCert != "" {
+		if err := healthClient.SetTLSClientCert(opts.TlsClientCert); err != nil {
+			logger.Error("Error: failed to load TLS client certificate: %v", err)
+			return err
+		}
+	}
+
 	healthOk, healthErr := healthClient.CheckHealth()
 	if healthErr != nil || !healthOk {
 		err := fmt.Errorf("the server appears to be down: %w", healthErr)

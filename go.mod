@@ -166,7 +166,7 @@ require (
 	sigs.k8s.io/randfill v1.0.0 // indirect
 	sigs.k8s.io/structured-merge-diff/v6 v6.3.3 // indirect
 	sigs.k8s.io/yaml v1.6.0 // indirect
-	software.sslmate.com/src/go-pkcs12 v0.8.0 // indirect
+	software.sslmate.com/src/go-pkcs12 v0.8.0
 )
 
 // If changes to Olm or Newt are required, use these

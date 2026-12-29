@@ -1,6 +1,7 @@
 package api
 
 import (
+	"crypto/tls"
 	"encoding/json"
 	"fmt"
 	"github.com/fosrl/cli/internal/config"
@@ -18,7 +19,8 @@ type Client struct {
 
 // HTTPClient wraps the standard http.Client with additional configuration
 type HTTPClient struct {
-	Timeout time.Duration
+	Timeout   time.Duration
+	TLSConfig *tls.Config
 }
 
 // RequestOptions contains optional parameters for API requests

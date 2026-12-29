@@ -10,4 +10,7 @@ type RunOpts struct {
 	Certificate   string
 	ResourceID    string
 	Passthrough   sshcmd.SSHPassthrough
+	// LegacyProtocol passes -O to scp(1). RunExec clears it when the scp
+	// binary doesn't know the flag.
+	LegacyProtocol bool
 }

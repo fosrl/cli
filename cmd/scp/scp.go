@@ -108,11 +108,15 @@ Set PANGOLIN_SCP_BINARY to the full path of scp(1) to override PATH lookup on al
 				}
 			}
 
-			pt := sshcmd.ParseOpenSSHPassThrough(rawSCPArgs())
+			scpArgs, legacyProtocol := extractLegacyFlag(rawSCPArgs())
+			pt := sshcmd.ParseOpenSSHPassThrough(scpArgs)
 
 			// When the auth daemon is the native SSH server, restrict
 			// pass-through options to the subset it actually supports.
 			if signData.AuthDaemonMode == "native" {
+				// It has no SFTP subsystem, which scp uses by default.
+				legacyProtocol = true
+
 				var stripped []string
 				pt, stripped = sshcmd.FilterForNativeSCPMode(pt)
 				if len(stripped) > 0 {
@@ -121,13 +125,14 @@ Set PANGOLIN_SCP_BINARY to the full path of scp(1) to override PATH lookup on al
 			}
 
 			runOpts := RunOpts{
-				User:          signData.User,
-				Hostname:      signData.Hostname,
-				Port:          opts.Port,
-				PrivateKeyPEM: privPEM,
-				Certificate:   cert,
-				ResourceID:    opts.ResourceID,
-				Passthrough:   pt,
+				User:           signData.User,
+				Hostname:       signData.Hostname,
+				Port:           opts.Port,
+				PrivateKeyPEM:  privPEM,
+				Certificate:    cert,
+				ResourceID:     opts.ResourceID,
+				Passthrough:    pt,
+				LegacyProtocol: legacyProtocol,
 			}
 
 			exitCode, err := RunExec(runOpts)

@@ -97,3 +97,26 @@ func TestRequestJSONErrorReplyKeepsItsMessage(t *testing.T) {
 		t.Errorf("error = %q, want %q", got, want)
 	}
 }
+
+// A reverse proxy or firewall can answer an error status with no body at all.
+// That must not pass as a successful call.
+func TestRequestEmptyErrorReplyIsAnError(t *testing.T) {
+	client := newReplyServer(t, http.StatusBadGateway, "text/plain", "")
+
+	_, err := client.ApplyBlueprint("my-org", "home", "public-resources: {}\n")
+	if err == nil {
+		t.Fatal("ApplyBlueprint returned no error for an empty 502")
+	}
+	if got, want := err.Error(), "HTTP 502 Bad Gateway, response is not JSON"; got != want {
+		t.Errorf("error = %q, want %q", got, want)
+	}
+}
+
+// An empty reply with a success status stays a success.
+func TestRequestEmptySuccessReply(t *testing.T) {
+	client := newReplyServer(t, http.StatusNoContent, "text/plain", "")
+
+	if err := client.Delete("/resource/abc", nil); err != nil {
+		t.Errorf("Delete returned %v for an empty 204", err)
+	}
+}

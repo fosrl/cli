@@ -45,8 +45,8 @@ func endpointsCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "endpoints [terms...]",
 		Short: "List API endpoints, optionally filtered",
-		Long: `List the documented endpoints of the Pangolin API on the server you are
-logged in to, read from the OpenAPI spec it publishes.
+		Long: `List the endpoints of the Pangolin integration API that ` + "`pangolin api`" + ` calls,
+read from the OpenAPI spec the server publishes.
 
 Every term must match. A term starting with / matches endpoints whose path
 it fits or starts with, so concrete IDs work (/site/12, /org/acme). Any other
@@ -152,8 +152,8 @@ func describeCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "describe [METHOD] <path>",
 		Short: "Show an endpoint's parameters, body fields and response",
-		Long: `Show what an API endpoint takes and returns, read from the OpenAPI spec
-the server you are logged in to publishes.
+		Long: `Show what an integration API endpoint takes and returns, read from the
+OpenAPI spec the server publishes.
 
 <path> may be the template from ` + "`pangolin api endpoints`" + ` (/site/{siteId})
 or a concrete path (/site/12). Without METHOD, every method on the path is

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/fosrl/cli/cmd/apicmd"
 	"github.com/fosrl/cli/cmd/apply"
@@ -151,6 +152,12 @@ func isUnderAPICommand(cmd *cobra.Command) bool {
 	return false
 }
 
+// usesAPIKey reports whether cmd is a `pangolin api` command run with an
+// integration API key (PANGOLIN_API_KEY) instead of the login.
+func usesAPIKey(cmd *cobra.Command) bool {
+	return isUnderAPICommand(cmd) && strings.TrimSpace(os.Getenv("PANGOLIN_API_KEY")) != ""
+}
+
 func commandNeedsCompanionReady(cmd *cobra.Command) bool {
 	if !commandNeedsAuthInit(cmd) {
 		return false
@@ -246,9 +253,10 @@ func mainCommandPreRun(cmd *cobra.Command, args []string) error {
 		}
 	}
 
-	if commandHasAncestor(cmd, "config") {
-		// Config commands must work without an account (or with the desktop
-		// app not running), but use the active org when there is one.
+	if commandHasAncestor(cmd, "config") || usesAPIKey(cmd) {
+		// Config commands, and `pangolin api` with an API key, must work
+		// without an account (or with the desktop app not running), but use
+		// the active account's org and server when there is one.
 		if ctx, err := initAuthContext(cmd.Context(), cfg); err == nil {
 			cmd.SetContext(ctx)
 		} else {

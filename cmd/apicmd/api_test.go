@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"reflect"
 	"strings"
 	"testing"
@@ -87,16 +88,17 @@ func TestFillPath(t *testing.T) {
 }
 
 func TestRequestPath(t *testing.T) {
-	const base = "https://app.example.com/api/v1"
+	const base = "https://app.example.com/api/v1/integration"
 	cases := map[string]string{
-		"org/acme/sites":                         "/org/acme/sites",
-		"/api/v1/org/acme/sites":                 "/org/acme/sites",
-		"/v1/org/acme/sites":                     "/org/acme/sites",
-		"/api/v1":                                "/",
-		"/site/1?x=1":                            "/site/1?x=1",
-		"https://app.example.com/api/v1/site/1":  "/site/1",
-		"https://app.example.com/api/v1?a=b":     "/?a=b",
-		"https://app.example.com/api/v1/site/1?": "/site/1",
+		"org/acme/sites":                                     "/org/acme/sites",
+		"/api/v1/integration/org/acme/sites":                 "/org/acme/sites",
+		"/api/v1/org/acme/sites":                             "/org/acme/sites",
+		"/v1/org/acme/sites":                                 "/org/acme/sites",
+		"/api/v1/integration":                                "/",
+		"/site/1?x=1":                                        "/site/1?x=1",
+		"https://app.example.com/api/v1/integration/site/1":  "/site/1",
+		"https://app.example.com/api/v1/integration?a=b":     "/?a=b",
+		"https://app.example.com/api/v1/integration/site/1?": "/site/1",
 	}
 	for in, want := range cases {
 		got, err := requestPath(in, base)
@@ -104,11 +106,12 @@ func TestRequestPath(t *testing.T) {
 			t.Errorf("requestPath(%q) = %q, %v; want %q", in, got, err, want)
 		}
 	}
-	// The session cookie must never go to another host.
+	// The session must never go to another host.
 	for _, other := range []string{
-		"https://evil.example.com/api/v1/site/1",
-		"https://app.example.com/api/v1evil/site/1",
-		"http://app.example.com/api/v1/site/1",
+		"https://evil.example.com/api/v1/integration/site/1",
+		"https://app.example.com/api/v1/integrationevil/site/1",
+		"https://app.example.com/api/v1/site/1",
+		"http://app.example.com/api/v1/integration/site/1",
 	} {
 		if _, err := requestPath(other, base); err == nil {
 			t.Errorf("requestPath(%q) should be refused", other)
@@ -124,22 +127,22 @@ const miniSpec = `{"openapi":"3.0.0","paths":{
 }}`
 
 type seenRequest struct {
-	Method, Path, Query, Cookie, CSRF, ContentType, Body string
+	Method, Path, Query, Auth, Cookie, ReadOnly, Source, ContentType, Body string
 }
 
-// fakeServer answers /api/v1/openapi.json with miniSpec, and every other
-// request with the given status, recording it.
+// fakeServer answers /api/v1/integration/openapi.json with miniSpec, and
+// every other request with the given status, recording it.
 func fakeServer(t *testing.T, status int, reply string) (*httptest.Server, *[]seenRequest) {
 	t.Helper()
 	var seen []seenRequest
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		if r.URL.Path == "/api/v1/openapi.json" {
+		if r.URL.Path == "/api/v1/integration/openapi.json" {
 			w.Write([]byte(miniSpec))
 			return
 		}
 		body, _ := io.ReadAll(r.Body)
-		seen = append(seen, seenRequest{r.Method, r.URL.Path, r.URL.RawQuery, r.Header.Get("Cookie"), r.Header.Get("X-CSRF-Token"), r.Header.Get("Content-Type"), string(body)})
+		seen = append(seen, seenRequest{r.Method, r.URL.Path, r.URL.RawQuery, r.Header.Get("Authorization"), r.Header.Get("Cookie"), r.Header.Get("X-Pangolin-Read-Only"), r.Header.Get("X-Pangolin-Source"), r.Header.Get("Content-Type"), string(body)})
 		w.WriteHeader(status)
 		w.Write([]byte(reply))
 	}))
@@ -168,6 +171,9 @@ func loggedIn(t *testing.T, host string) context.Context {
 func runAPI(t *testing.T, ctx context.Context, stdin string, args ...string) (stdout, stderr string, err error) {
 	t.Helper()
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	if _, set := os.LookupEnv(envAPIKey); !set {
+		t.Setenv(envAPIKey, "")
+	}
 	t.Setenv("HOME", t.TempDir())
 	cmd := APICmd()
 	var out, errOut bytes.Buffer
@@ -190,30 +196,83 @@ func TestGetUsesSessionAndSendsFieldsAsQuery(t *testing.T) {
 		t.Fatalf("requests: %+v", *seen)
 	}
 	r := (*seen)[0]
-	if r.Method != "GET" || r.Path != "/api/v1/org/acme/sites" || r.Query != "online=true&pageSize=50" || r.Body != "" {
+	if r.Method != "GET" || r.Path != "/api/v1/integration/org/acme/sites" || r.Query != "online=true&pageSize=50" || r.Body != "" {
 		t.Errorf("request = %+v", r)
 	}
-	if r.Cookie != "p_session_token=session-token" {
-		t.Errorf("session cookie = %q", r.Cookie)
+	if r.Auth != "Bearer pcli_session-token" || r.Cookie != "" || r.Source != "cli" || r.ReadOnly != "" {
+		t.Errorf("auth headers = %+v", r)
 	}
 	if !strings.Contains(out, `"sites":[]`) {
 		t.Errorf("stdout = %q", out)
 	}
 }
 
-func TestPutSendsFieldsAsJSONWithCSRFHeader(t *testing.T) {
+func TestPutSendsFieldsAsJSON(t *testing.T) {
 	srv, seen := fakeServer(t, 201, `{"data":{"siteId":1},"success":true,"error":false,"message":"","status":201}`)
 	_, _, err := runAPI(t, loggedIn(t, srv.URL), "", "--org", "other",
-		"-X", "put", "/api/v1/org/{orgId}/site", "-f", "name=Office", "-f", "type=newt")
+		"-X", "put", "/api/v1/integration/org/{orgId}/site", "-f", "name=Office", "-f", "type=newt")
 	if err != nil {
 		t.Fatal(err)
 	}
 	r := (*seen)[0]
-	if r.Method != "PUT" || r.Path != "/api/v1/org/other/site" || r.ContentType != "application/json" || r.Body != `{"name":"Office","type":"newt"}` {
+	if r.Method != "PUT" || r.Path != "/api/v1/integration/org/other/site" || r.ContentType != "application/json" || r.Body != `{"name":"Office","type":"newt"}` {
 		t.Errorf("request = %+v", r)
 	}
-	if r.CSRF != "x-csrf-protection" {
-		t.Errorf("CSRF header = %q", r.CSRF)
+}
+
+func TestReadOnlyAsksTheServer(t *testing.T) {
+	srv, seen := fakeServer(t, 200, `{}`)
+	if _, _, err := runAPI(t, loggedIn(t, srv.URL), "", "--read-only", "/site/3"); err != nil {
+		t.Fatal(err)
+	}
+	if r := (*seen)[0]; r.ReadOnly != "true" {
+		t.Errorf("read-only header = %q", r.ReadOnly)
+	}
+}
+
+func TestAPIKey(t *testing.T) {
+	srv, seen := fakeServer(t, 200, `{}`)
+	t.Setenv(envAPIKey, "keyid.secret")
+
+	// logged in: the key goes to the logged-in server, as itself
+	if _, _, err := runAPI(t, loggedIn(t, srv.URL), "", "/site/3"); err != nil {
+		t.Fatal(err)
+	}
+	if r := (*seen)[0]; r.Auth != "Bearer keyid.secret" || r.Path != "/api/v1/integration/site/3" {
+		t.Errorf("request = %+v", r)
+	}
+
+	// no login: PANGOLIN_API_KEY with PANGOLIN_API_ENDPOINT
+	t.Setenv(envEndpoint, srv.URL)
+	if _, _, err := runAPI(t, context.Background(), "", "/site/4"); err != nil {
+		t.Fatal(err)
+	}
+	if r := (*seen)[1]; r.Auth != "Bearer keyid.secret" || r.Path != "/api/v1/integration/site/4" {
+		t.Errorf("request = %+v", r)
+	}
+
+	srv401, _ := fakeServer(t, 401, `{"message":"Invalid API key"}`)
+	t.Setenv(envEndpoint, srv401.URL)
+	_, stderr, _ := runAPI(t, context.Background(), "", "/site/4")
+	if !strings.Contains(stderr, envAPIKey) || strings.Contains(stderr, "pangolin login") {
+		t.Errorf("401 hint = %q", stderr)
+	}
+}
+
+func TestNormalizeEndpoint(t *testing.T) {
+	cases := map[string]string{
+		"pangolin.example.com":                     "https://pangolin.example.com/api/v1/integration",
+		"https://pangolin.example.com/":            "https://pangolin.example.com/api/v1/integration",
+		"https://api.example.com/v1/":              "https://api.example.com/v1",
+		"http://localhost:3000/api/v1/integration": "http://localhost:3000/api/v1/integration",
+	}
+	for in, want := range cases {
+		if got, err := normalizeEndpoint(in); err != nil || got != want {
+			t.Errorf("normalizeEndpoint(%q) = %q, %v; want %q", in, got, err, want)
+		}
+	}
+	if _, err := normalizeEndpoint("ftp://x"); err == nil {
+		t.Error("ftp endpoint should fail")
 	}
 }
 
@@ -249,8 +308,8 @@ func TestErrorsExitNonZeroWithHints(t *testing.T) {
 		t.Errorf("no describe hint: %q", stderr)
 	}
 
-	// Undocumented routes exist on the dashboard API: a 400 there is not
-	// blamed on the path.
+	// A path the spec doesn't know that the server answered with a 400 is
+	// not blamed on the path.
 	_, stderr, _ = runAPI(t, ctx, "", "-X", "POST", "/org/acme/undocumented")
 	if strings.Contains(stderr, "hint:") {
 		t.Errorf("hint for an undocumented path: %q", stderr)
@@ -277,11 +336,28 @@ func TestErrorsExitNonZeroWithHints(t *testing.T) {
 		t.Errorf("no login hint: %q", stderr)
 	}
 
-	// The CSRF check replies with a string "error" and no "message".
-	srv403, _ := fakeServer(t, 403, `{"error":"CSRF token missing or invalid"}`)
-	_, _, err = runAPI(t, loggedIn(t, srv403.URL), "", "-X", "POST", "/site/3", "-H", "X-CSRF-Token: wrong")
-	if err == nil || err.Error() != "HTTP 403: CSRF token missing or invalid" {
+	srv403, _ := fakeServer(t, 403, `{"message":"Key does not have access to this organization"}`)
+	_, stderr, _ = runAPI(t, loggedIn(t, srv403.URL), "", "/org/{orgId}/sites")
+	if !strings.Contains(stderr, "admin") {
+		t.Errorf("no admin hint: %q", stderr)
+	}
+
+	// Some replies carry a string "error" and no "message".
+	srv403b, _ := fakeServer(t, 403, `{"error":"This request is read-only (--read-only)"}`)
+	_, stderr, err = runAPI(t, loggedIn(t, srv403b.URL), "", "--read-only", "-X", "POST", "/site/3")
+	if err == nil || err.Error() != "HTTP 403: This request is read-only (--read-only)" {
 		t.Errorf("err = %v", err)
+	}
+	if strings.Contains(stderr, "hint:") {
+		t.Errorf("hint for a read-only refusal: %q", stderr)
+	}
+
+	// A server older than 1.29 has no integration API on the dashboard.
+	old := httptest.NewServer(http.NotFoundHandler())
+	t.Cleanup(old.Close)
+	_, stderr, _ = runAPI(t, loggedIn(t, old.URL), "", "/site/3")
+	if !strings.Contains(stderr, "1.29") {
+		t.Errorf("no old-server hint: %q", stderr)
 	}
 }
 
@@ -307,13 +383,13 @@ func TestDescribeAndEndpoints(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"PUT", "/org/{orgId}/site", "Create a new site.", "4 endpoint(s) on " + srv.URL + "/api/v1"} {
+	for _, want := range []string{"PUT", "/org/{orgId}/site", "Create a new site.", "4 endpoint(s) on " + srv.URL + "/api/v1/integration"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("endpoints output missing %q:\n%s", want, out)
 		}
 	}
 
-	out, _, err = runAPI(t, ctx, "", "describe", "/api/v1/site/7")
+	out, _, err = runAPI(t, ctx, "", "describe", "/api/v1/integration/site/7")
 	if err != nil {
 		t.Fatal(err)
 	}

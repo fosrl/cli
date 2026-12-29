@@ -4,8 +4,8 @@ List API endpoints, optionally filtered
 
 ### Synopsis
 
-List the documented endpoints of the Pangolin API on the server you are
-logged in to, read from the OpenAPI spec it publishes.
+List the endpoints of the Pangolin integration API that `pangolin api` calls,
+read from the OpenAPI spec the server publishes.
 
 Every term must match. A term starting with / matches endpoints whose path
 it fits or starts with, so concrete IDs work (/site/12, /org/acme). Any other
@@ -37,5 +37,5 @@ pangolin api endpoints [terms...] [flags]
 
 ### SEE ALSO
 
-* [pangolin api](pangolin_api.md)	 - Make a request to the Pangolin API as the logged-in user
+* [pangolin api](pangolin_api.md)	 - Make a request to the Pangolin integration API
 

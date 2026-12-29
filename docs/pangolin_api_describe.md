@@ -4,8 +4,8 @@ Show an endpoint's parameters, body fields and response
 
 ### Synopsis
 
-Show what an API endpoint takes and returns, read from the OpenAPI spec
-the server you are logged in to publishes.
+Show what an integration API endpoint takes and returns, read from the
+OpenAPI spec the server publishes.
 
 <path> may be the template from `pangolin api endpoints` (/site/{siteId})
 or a concrete path (/site/12). Without METHOD, every method on the path is
@@ -33,5 +33,5 @@ pangolin api describe [METHOD] <path> [flags]
 
 ### SEE ALSO
 
-* [pangolin api](pangolin_api.md)	 - Make a request to the Pangolin API as the logged-in user
+* [pangolin api](pangolin_api.md)	 - Make a request to the Pangolin integration API
 

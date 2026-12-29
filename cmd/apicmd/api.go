@@ -1,6 +1,7 @@
 // Package apicmd implements `pangolin api`: raw calls to a Pangolin
-// server's integration API, plus endpoint discovery from the OpenAPI spec
-// the server publishes.
+// server's integration API as the logged-in user (or with an API key), plus
+// endpoint discovery from the OpenAPI spec the server publishes. It reaches
+// the same operations as Pangolin's MCP server.
 package apicmd
 
 import (
@@ -34,18 +35,26 @@ type requestOpts struct {
 	Silent   bool
 	NoHints  bool
 	Verbose  bool
+	ReadOnly bool
 }
 
-const apiLong = `Make a request to the Pangolin API as the logged-in user and print the
-response.
+const apiLong = `Make a request to the Pangolin integration API and print the response.
 
-<path> is an API path such as /org/{orgId}/sites; the /api/v1 prefix is
-optional. {orgId} is filled in from --org or the organization selected with
-` + "`pangolin select org`" + `. Other {placeholders} must be replaced with real values.
+<path> is an API path such as /org/{orgId}/sites; an /api/v1/integration or
+/v1 prefix is optional. {orgId} is filled in from --org or the organization
+selected with ` + "`pangolin select org`" + `. Other {placeholders} must be replaced
+with real values.
 
-Requests go to the server you logged in to with ` + "`pangolin login`" + `, using your
-session, so they can do what you can do in the dashboard. Run
-` + "`pangolin select account`" + ` to use another account.
+Requests go to <server>/api/v1/integration on the server you logged in to
+with ` + "`pangolin login`" + `, as you. They work in the organizations where you are
+an admin, the same access Pangolin's MCP server gives an agent. Run
+` + "`pangolin select account`" + ` to use another account. --read-only makes the
+server refuse anything but GET.
+
+To use an integration API key instead (no login needed), set
+PANGOLIN_API_KEY=<id>.<secret>. The key goes to PANGOLIN_API_ENDPOINT if set
+(a dashboard URL or a full integration API URL), else the server you are
+logged in to, else Pangolin Cloud.
 
 The method is GET unless -X is given. Pangolin uses PUT to create and POST to
 update. With GET, -f/-F fields are sent as query parameters; with any other
@@ -61,7 +70,7 @@ The response body is printed to stdout. A reply with HTTP status 400 or
 above exits non-zero, and hints about the request are printed to stderr.
 
 Finding endpoints (from the OpenAPI spec the server publishes at
-/api/v1/openapi.json, cached for an hour):
+/api/v1/integration/openapi.json, cached for an hour):
 
   pangolin api endpoints [terms...]   list endpoints, filtered by words or a path
   pangolin api describe METHOD PATH   parameters, body fields, response shape
@@ -86,7 +95,10 @@ const apiExample = `  # List sites in the selected organization
   EOF
 
   # Update with fields
-  pangolin api -X POST /site/12 -f name="Office 2"`
+  pangolin api -X POST /site/12 -f name="Office 2"
+
+  # Only allow reads, e.g. for an agent that should look but not change
+  pangolin api --read-only /org/{orgId}/resources`
 
 // APICmd is `pangolin api`.
 func APICmd() *cobra.Command {
@@ -94,7 +106,7 @@ func APICmd() *cobra.Command {
 
 	cmd := &cobra.Command{
 		Use:     "api <path>",
-		Short:   "Make a request to the Pangolin API as the logged-in user",
+		Short:   "Make a request to the Pangolin integration API",
 		Long:    apiLong,
 		Example: apiExample,
 		Args:    cobra.ExactArgs(1),
@@ -113,6 +125,7 @@ func APICmd() *cobra.Command {
 	cmd.Flags().BoolVar(&opts.Silent, "silent", false, "Do not print the response body")
 	cmd.Flags().BoolVar(&opts.NoHints, "no-hints", false, "Do not look up hints in the API spec when a request fails")
 	cmd.Flags().BoolVarP(&opts.Verbose, "verbose", "v", false, "Print the request line to stderr")
+	cmd.Flags().BoolVar(&opts.ReadOnly, "read-only", false, "Have the server refuse anything but GET")
 
 	cmd.AddCommand(endpointsCmd())
 	cmd.AddCommand(describeCmd())
@@ -145,19 +158,20 @@ func fillPath(path, org string) (string, error) {
 	return path, nil
 }
 
-// requestPath turns the <path> argument into the path under /api/v1,
-// keeping any query string. A full URL must be on the logged-in server.
+// requestPath turns the <path> argument into the path under the
+// integration API root, keeping any query string. A full URL must be on the
+// server the request goes to.
 func requestPath(arg, baseURL string) (string, error) {
 	if strings.HasPrefix(arg, "http://") || strings.HasPrefix(arg, "https://") {
 		rest, ok := strings.CutPrefix(arg, baseURL)
 		if !ok || (rest != "" && rest[0] != '/' && rest[0] != '?') {
-			return "", fmt.Errorf("%s is not on the server you are logged in to (%s): pass a path such as /org/{orgId}/sites", arg, baseURL)
+			return "", fmt.Errorf("%s is not on the integration API the request goes to (%s): pass a path such as /org/{orgId}/sites", arg, baseURL)
 		}
 		arg = rest
 	}
 	path, query, _ := strings.Cut(arg, "?")
 	path = "/" + strings.Trim(path, "/")
-	for _, prefix := range []string{"/api/v1", "/v1"} {
+	for _, prefix := range openapi.PathPrefixes {
 		if path == prefix {
 			path = "/"
 			break
@@ -257,8 +271,7 @@ func runRequest(cmd *cobra.Command, opts requestOpts, pathArg string) error {
 	}
 	req.Header.Set("Accept", "application/json")
 	req.Header.Set("User-Agent", userAgent())
-	// The session cookie, and the CSRF header every non-GET request needs.
-	sess.client.Session.ApplyToRequest(req)
+	sess.apply(req, opts.ReadOnly)
 	if hasBody {
 		req.Header.Set("Content-Type", "application/json")
 	}
@@ -299,7 +312,7 @@ func runRequest(cmd *cobra.Command, opts requestOpts, pathArg string) error {
 
 	message := errorMessage(respBody)
 	if !opts.NoHints {
-		writeHints(ctx, stderr, sess.baseURL, method, path, resp.StatusCode, message)
+		writeHints(ctx, stderr, sess, method, path, resp.StatusCode, message)
 	}
 	if message != "" {
 		return fmt.Errorf("HTTP %d: %s", resp.StatusCode, message)
@@ -366,17 +379,25 @@ func errorMessage(body []byte) string {
 	return ""
 }
 
-// writeHints explains a failed request: the session for 401 and 403, and
-// for 400 and 404 what the spec says about the path. The spec only lists
-// documented endpoints, so a path missing from it is only called unknown
-// when the server also replied 404.
-func writeHints(ctx context.Context, w io.Writer, baseURL, method, path string, status int, message string) {
+// writeHints explains a failed request: who the call ran as for 401 and
+// 403, and for 400 and 404 what the spec says about the path.
+func writeHints(ctx context.Context, w io.Writer, sess *session, method, path string, status int, message string) {
 	switch status {
 	case http.StatusUnauthorized:
-		fmt.Fprintln(w, "hint: your session has expired or was revoked. Run `pangolin login` and try again.")
+		if sess.apiKey {
+			fmt.Fprintf(w, "hint: the server didn't accept %s. Check the key, and that %s (%s) is the server it belongs to.\n", envAPIKey, envEndpoint, sess.baseURL)
+		} else {
+			fmt.Fprintln(w, "hint: your session has expired or was signed out: run `pangolin login`. If it persists, the server may be too old to accept CLI logins on its integration API; update it or set "+envAPIKey+".")
+		}
 		return
 	case http.StatusForbidden:
-		fmt.Fprintln(w, "hint: your roles in this organization don't allow this, or the object belongs to an organization you can't access.")
+		switch {
+		case strings.Contains(message, "read-only"):
+		case sess.apiKey:
+			fmt.Fprintln(w, "hint: this API key has no access to that organization, or lacks the permission for this endpoint.")
+		default:
+			fmt.Fprintln(w, "hint: `pangolin api` works only in organizations where you are an admin, and the organization's security policies (two-factor, session length, password age) must allow your login.")
+		}
 		return
 	case http.StatusBadRequest, http.StatusNotFound, http.StatusUnprocessableEntity:
 	default:
@@ -385,8 +406,11 @@ func writeHints(ctx context.Context, w io.Writer, baseURL, method, path string, 
 
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	spec, err := specLoader(baseURL, false, nil).Load(ctx)
+	spec, err := specLoader(sess.baseURL, false, nil).Load(ctx)
 	if err != nil {
+		if status == http.StatusNotFound {
+			fmt.Fprintf(w, "hint: %s has no API spec either, so the server is probably older than Pangolin 1.29, the first to serve the integration API there.\n", sess.baseURL)
+		}
 		return
 	}
 

@@ -8,12 +8,17 @@ import (
 // NormalizePath turns what someone typed (with or without a leading slash,
 // an /api/v1 or /v1 prefix, a query string or a trailing slash) into a path comparable
 // with the spec's paths.
+// PathPrefixes are the API roots a path may start with, longest first: the
+// integration API on the dashboard domain, the dashboard API, and the
+// integration API on its own domain.
+var PathPrefixes = []string{"/api/v1/integration", "/api/v1", "/v1"}
+
 func NormalizePath(p string) string {
 	if i := strings.IndexAny(p, "?#"); i >= 0 {
 		p = p[:i]
 	}
 	p = "/" + strings.Trim(p, "/")
-	for _, prefix := range []string{"/api/v1", "/v1"} {
+	for _, prefix := range PathPrefixes {
 		if p == prefix {
 			return "/"
 		}

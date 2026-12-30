@@ -74,12 +74,12 @@ func GatherPostureChecks() *PostureChecks {
 	wg.Wait()
 
 	return &PostureChecks{
-		BiometricsEnabled:      biometrics,
-		DiskEncrypted:          diskEncrypted,
-		FirewallEnabled:        firewall,
-		AutoUpdatesEnabled:     autoUpdates,
-		TpmAvailable:           tpm,
-		WindowsDefenderEnabled: defender,
+		BiometricsEnabled:      &biometrics,
+		DiskEncrypted:          &diskEncrypted,
+		FirewallEnabled:        &firewall,
+		AutoUpdatesEnabled:     &autoUpdates,
+		TpmAvailable:           &tpm,
+		WindowsDefenderEnabled: &defender,
 	}
 }
 

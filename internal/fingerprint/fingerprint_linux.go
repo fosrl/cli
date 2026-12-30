@@ -51,42 +51,18 @@ func GatherFingerprintInfo() *Fingerprint {
 	}
 }
 
+// GatherPostureChecks reads the same settings, the same way, as the desktop app. It
+// runs every minute while connected, so it must stay cheap: only the firewall
+// needs commands.
 func GatherPostureChecks() *PostureChecks {
-	// Check for LUKS devices. This can be improved later on
-	// to intelligently look for the mounted root device and
-	// see if it is indeed encrypted.
-	var diskEncrypted bool
-	if output, err := exec.Command("lsblk", "-o", "NAME,TYPE").CombinedOutput(); err == nil {
-		for line := range strings.SplitSeq(string(output), "\n") {
-			fields := strings.Fields(line)
-			if len(fields) >= 2 && fields[1] == "crypt" {
-				diskEncrypted = true
-				break
-			}
-		}
-	}
-
-	var appArmorEnabled bool
-	if output, err := os.ReadFile("/sys/module/apparmor/parameters/enabled"); err == nil {
-		appArmorEnabled = strings.Contains(strings.ToLower(string(output)), "y")
-	}
-
-	var selinuxEnabled bool
-	if output, err := exec.Command("getenforce").CombinedOutput(); err == nil {
-		selinuxEnabled = strings.TrimSpace(strings.ToLower(string(output))) == "enforcing"
-	}
-
 	return &PostureChecks{
-		// TODO: implement heuristic for checking for biometrics on Linux
-		BiometricsEnabled: false,
-		DiskEncrypted:     diskEncrypted,
-		FirewallEnabled:   isFirewallEnabled(),
-		// TODO: implement heuristic for checking for auto-updates
-		AutoUpdatesEnabled: false,
-		TpmAvailable:       tpmAvailable(),
-
-		LinuxAppArmorEnabled: appArmorEnabled,
-		LinuxSELinuxEnabled:  selinuxEnabled,
+		// TODO: implement heuristics for biometrics and auto-updates on Linux
+		DiskEncrypted:        rootFilesystemEncrypted(),
+		FirewallEnabled:      firewallEnabled(),
+		TpmAvailable:         new(tpmAvailable()),
+		LinuxAppArmorEnabled: kernelFlag("/sys/module/apparmor/parameters/enabled", "Y"),
+		// The kernel reports enforcing mode here without needing getenforce.
+		LinuxSELinuxEnabled: kernelFlag("/sys/fs/selinux/enforce", "1"),
 	}
 }
 
@@ -126,45 +102,6 @@ func detectReleaseFromOSRelease(data []byte) string {
 	return ""
 }
 
-func isFirewallEnabled() bool {
-	if _, err := exec.LookPath("ufw"); err == nil {
-		if output, err := exec.Command("ufw", "status").CombinedOutput(); err == nil {
-			if strings.Contains(strings.ToLower(string(output)), "status: active") {
-				return true
-			}
-		}
-	}
-
-	if _, err := exec.LookPath("firewall-cmd"); err == nil {
-		if output, err := exec.Command("firewall-cmd", "--state").CombinedOutput(); err == nil {
-			if strings.TrimSpace(string(output)) == "running" {
-				return true
-			}
-		}
-	}
-
-	if _, err := exec.LookPath("nft"); err == nil {
-		if output, err := exec.Command("nft", "list", "ruleset").CombinedOutput(); err == nil {
-			if strings.TrimSpace(string(output)) != "" {
-				return true
-			}
-		}
-	}
-
-	if _, err := exec.LookPath("iptables"); err == nil {
-		if output, err := exec.Command("iptables", "-S").CombinedOutput(); err == nil {
-			lines := strings.SplitSeq(string(output), "\n")
-			for line := range lines {
-				if strings.HasPrefix(line, "-A") {
-					return true
-				}
-			}
-		}
-	}
-
-	return false
-}
-
 func getLinuxDeviceModelAndSerialNumber() (string, string) {
 	var model, serial string
 
@@ -180,10 +117,11 @@ func getLinuxDeviceModelAndSerialNumber() (string, string) {
 }
 
 func tpmAvailable() bool {
-	if _, err := os.Stat("/dev/tpm0"); err == nil {
-		return true
+	for _, path := range []string{"/dev/tpmrm0", "/dev/tpm0"} {
+		if _, err := os.Stat(path); err == nil {
+			return true
+		}
 	}
-
 	return false
 }
 

@@ -16,17 +16,17 @@ func main() {
 
 	// Print in a readable format
 	fmt.Println("Platform-agnostic checks:")
-	fmt.Printf("  Biometrics Enabled:  %v\n", postures.BiometricsEnabled)
-	fmt.Printf("  Disk Encrypted:      %v\n", postures.DiskEncrypted)
-	fmt.Printf("  Firewall Enabled:    %v\n", postures.FirewallEnabled)
-	fmt.Printf("  Auto Updates:        %v\n", postures.AutoUpdatesEnabled)
-	fmt.Printf("  TPM Available:       %v\n", postures.TpmAvailable)
+	fmt.Printf("  Biometrics Enabled:  %v\n", state(postures.BiometricsEnabled))
+	fmt.Printf("  Disk Encrypted:      %v\n", state(postures.DiskEncrypted))
+	fmt.Printf("  Firewall Enabled:    %v\n", state(postures.FirewallEnabled))
+	fmt.Printf("  Auto Updates:        %v\n", state(postures.AutoUpdatesEnabled))
+	fmt.Printf("  TPM Available:       %v\n", state(postures.TpmAvailable))
 	fmt.Println()
 
 	fmt.Println("macOS-specific checks:")
-	fmt.Printf("  SIP Enabled:         %v\n", postures.MacOSSIPEnabled)
-	fmt.Printf("  Gatekeeper Enabled:  %v\n", postures.MacOSGatekeeperEnabled)
-	fmt.Printf("  Firewall Stealth:    %v\n", postures.MacOSFirewallStealthMode)
+	fmt.Printf("  SIP Enabled:         %v\n", state(postures.MacOSSIPEnabled))
+	fmt.Printf("  Gatekeeper Enabled:  %v\n", state(postures.MacOSGatekeeperEnabled))
+	fmt.Printf("  Firewall Stealth:    %v\n", state(postures.MacOSFirewallStealthMode))
 	fmt.Println()
 
 	// Also print as JSON for easy inspection
@@ -37,4 +37,12 @@ func main() {
 		os.Exit(1)
 	}
 	fmt.Println(string(jsonData))
+}
+
+// state describes a check, which is nil when it couldn't be read.
+func state(check *bool) string {
+	if check == nil {
+		return "couldn't be read"
+	}
+	return fmt.Sprint(*check)
 }

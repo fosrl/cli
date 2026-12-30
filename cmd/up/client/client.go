@@ -893,6 +893,8 @@ func clientUpMain(cmd *cobra.Command, opts *ClientUpCmdOpts, extraArgs []string)
 	ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
+	var olm *olmpkg.Olm
+
 	// Create OLM GlobalConfig with hardcoded values from Swift
 	olmInitConfig := olmpkg.OlmConfig{
 		LogLevel:   opts.LogLevel,
@@ -908,6 +910,10 @@ func clientUpMain(cmd *cobra.Command, opts *ClientUpCmdOpts, extraArgs []string)
 		WatchdogSubcommand: []string{"watchdog"},
 		WatchdogLogFile:    cfg.LogFile,
 		OnTerminated: func() {
+			// Say why, e.g. the device stopped meeting the organization's requirements.
+			if reason := olm.GetStatus().OlmError; reason != nil {
+				logger.Error("Disconnected by the server: %s", reason.Message)
+			}
 			logger.Info("Client process terminated")
 			stop()
 			os.Exit(0)
@@ -989,10 +995,9 @@ func clientUpMain(cmd *cobra.Command, opts *ClientUpCmdOpts, extraArgs []string)
 	}
 	defer olm.Close()
 
-	// Only run ongoing fingerprint updates for user devices
+	// Only user devices report their posture
 	if credentialsFromKeyring {
-		cancelFingerprinting := startFingerprinting(olm)
-		defer cancelFingerprinting()
+		go reportPosture(ctx, olm, initialPostures)
 	}
 
 	if enableAPI {
@@ -1091,38 +1096,24 @@ func cleanupOldLogFiles(logDir string, daysToKeep int) {
 	}
 }
 
-func startFingerprinting(o *olmpkg.Olm) context.CancelFunc {
-	ctx, cancel := context.WithCancel(context.Background())
+// postureCheckInterval is how often the device posture is read while connected.
+const postureCheckInterval = time.Minute
 
-	go func() {
-		ticker := time.NewTicker(30 * time.Second)
-		defer ticker.Stop()
-
-		fingerprintFilePath, _ := config.GetFingerprintFilePath()
-		fingerprintDir, _ := config.GetFingerprintDir()
-
-		// Ensure the fingerprint directory exists
-		if fingerprintDir != "" {
-			_ = os.MkdirAll(fingerprintDir, 0o755)
-		}
-
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			case <-ticker.C:
-				fp := fingerprint.GatherFingerprintInfo()
-				postures := fingerprint.GatherPostureChecks()
-
-				if fingerprintFilePath != "" {
-					_ = os.WriteFile(fingerprintFilePath, []byte(fp.PlatformFingerprint), 0o644)
-				}
-
-				o.SetFingerprint(fp.ToMap())
-				o.SetPostures(postures.ToMap())
+// reportPosture keeps the posture that olm sends with each ping current. The
+// server disconnects a device that stops meeting the organization's requirements.
+// The rest of the fingerprint can't change while connected.
+func reportPosture(ctx context.Context, o *olmpkg.Olm, initial map[string]any) {
+	tracker := fingerprint.NewPostureTracker(initial)
+	ticker := time.NewTicker(postureCheckInterval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			if postures, changed := tracker.Update(fingerprint.GatherPostureChecks()); changed {
+				o.SetPostures(postures)
 			}
 		}
-	}()
-
-	return cancel
+	}
 }

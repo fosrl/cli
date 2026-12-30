@@ -1,6 +1,7 @@
 package fingerprint
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -9,13 +10,17 @@ import (
 	"os/user"
 	"regexp"
 	"runtime"
-	"strconv"
+	"slices"
 	"strings"
+	"sync"
+	"time"
 )
 
 func GatherFingerprintInfo() *Fingerprint {
 	var username string
-	if user, err := user.Current(); err != nil {
+	if sudoUser := os.Getenv("SUDO_USER"); sudoUser != "" {
+		username = sudoUser
+	} else if user, err := user.Current(); err == nil {
 		username = user.Username
 	} else if u := os.Getenv("USER"); u != "" {
 		username = u
@@ -61,94 +66,127 @@ func GatherFingerprintInfo() *Fingerprint {
 	}
 }
 
+// GatherPostureChecks reads the same settings, the same way, as the Mac app. It
+// runs every minute while connected, so it must stay cheap: no system_profiler.
 func GatherPostureChecks() *PostureChecks {
-	var biometricsEnabled bool
-	// When running as root (via sudo), bioutil checks root's biometrics, not the original user's.
-	// We need to run it as the original user to get the correct result.
-	var cmd *exec.Cmd
-	if sudoUser := os.Getenv("SUDO_USER"); sudoUser != "" {
-		// Running with sudo, execute as the original user
-		cmd = exec.Command("sudo", "-u", sudoUser, "bioutil", "-r")
-	} else {
-		// Running as regular user, execute directly
-		cmd = exec.Command("bioutil", "-r")
-	}
-	if output, err := cmd.CombinedOutput(); err == nil {
-		matches := biometricsRegex.FindStringSubmatch(string(output))
-		if len(matches) > 1 {
-			// matches[0] is the full match, matches[1] is the captured group (the number)
-			if n, _ := strconv.ParseInt(matches[1], 10, 64); n > 0 {
-				biometricsEnabled = true
-			}
-		}
-	}
-
-	var diskEncrypted bool
-	if output, err := exec.Command("fdesetup", "status").CombinedOutput(); err == nil {
-		statusStr := strings.ToLower(string(output))
-		diskEncrypted = strings.Contains(statusStr, "filevault is on")
-	}
-
-	var firewallEnabled bool
-	if output, err := exec.Command("/usr/libexec/ApplicationFirewall/socketfilterfw", "--getglobalstate").CombinedOutput(); err == nil {
-		statusStr := strings.ToLower(string(output))
-		firewallEnabled = strings.Contains(statusStr, "enabled")
-	}
-
-	var autoUpdatesEnabled bool
-	// Check all required keys are set to 1
-	keys := []string{"AutomaticDownload", "AutomaticallyInstallMacOSUpdates", "ConfigDataInstall", "CriticalUpdateInstall"}
-	allEnabled := true
-	for _, key := range keys {
-		cmd := exec.Command("defaults", "read", "/Library/Preferences/com.apple.SoftwareUpdate.plist", key)
-		if output, err := cmd.CombinedOutput(); err == nil {
-			valueStr := strings.TrimSpace(string(output))
-			if valueStr != "1" {
-				allEnabled = false
-				break
-			}
-		} else {
-			// If we can't read a key, assume not enabled
-			allEnabled = false
-			break
-		}
-	}
-	autoUpdatesEnabled = allEnabled
-
-	var sipEnabled bool
-	if output, err := exec.Command("csrutil", "status").CombinedOutput(); err == nil {
-		statusStr := strings.ToLower(string(output))
-		sipEnabled = strings.Contains(statusStr, "enabled")
-	}
-
-	var gatekeeperEnabled bool
-	if output, err := exec.Command("spctl", "--status").CombinedOutput(); err == nil {
-		statusStr := strings.ToLower(string(output))
-		gatekeeperEnabled = strings.Contains(statusStr, "enabled")
-	}
-
-	var firewallStealthMode bool
-	firewallStealthModeCmd := exec.Command("/usr/libexec/ApplicationFirewall/socketfilterfw", "--getstealthmode")
-	if output, err := firewallStealthModeCmd.CombinedOutput(); err == nil {
-		statusStr := strings.ToLower(string(output))
-		firewallStealthMode = strings.Contains(statusStr, "is on")
-	}
-
-	return &PostureChecks{
-		BiometricsEnabled:  biometricsEnabled,
-		DiskEncrypted:      diskEncrypted,
-		FirewallEnabled:    firewallEnabled,
-		AutoUpdatesEnabled: autoUpdatesEnabled,
+	checks := &PostureChecks{
 		// T2 and secure facilities are always available on macOS
-		TpmAvailable: true,
-
-		MacOSSIPEnabled:          sipEnabled,
-		MacOSGatekeeperEnabled:   gatekeeperEnabled,
-		MacOSFirewallStealthMode: firewallStealthMode,
+		TpmAvailable: new(true),
 	}
+
+	const firewallTool = "/usr/libexec/ApplicationFirewall/socketfilterfw"
+	var wg sync.WaitGroup
+	wg.Go(func() { checks.BiometricsEnabled = biometricsEnabled() })
+	wg.Go(func() { checks.AutoUpdatesEnabled = autoUpdatesEnabled() })
+	wg.Go(func() {
+		checks.DiskEncrypted = stateOf(commandOutput("fdesetup", "status"),
+			[]string{"filevault is on"}, []string{"filevault is off"})
+	})
+	wg.Go(func() {
+		// "Firewall is enabled. (State = 1)", or "Firewall is blocking all
+		// non-essential incoming connections. (State = 2)" with "Block all incoming
+		// connections" on.
+		checks.FirewallEnabled = stateOf(commandOutput(firewallTool, "--getglobalstate"),
+			[]string{"is enabled", "is blocking all"}, []string{"is disabled"})
+	})
+	wg.Go(func() {
+		checks.MacOSFirewallStealthMode = stateOf(commandOutput(firewallTool, "--getstealthmode"),
+			[]string{"stealth mode is on", "stealth mode enabled"},
+			[]string{"stealth mode is off", "stealth mode disabled"})
+	})
+	wg.Go(func() {
+		// A custom configuration means that some of its protections are off.
+		checks.MacOSSIPEnabled = stateOf(commandOutput("csrutil", "status"),
+			[]string{"status: enabled"}, []string{"status: disabled", "custom configuration"})
+	})
+	wg.Go(func() {
+		checks.MacOSGatekeeperEnabled = stateOf(commandOutput("spctl", "--status"),
+			[]string{"assessments enabled"}, []string{"assessments disabled"})
+	})
+	wg.Wait()
+	return checks
+}
+
+const commandTimeout = 5 * time.Second
+
+// commandOutput returns what a command printed, including when it failed: some of
+// these tools exit with an error to say that a setting is off.
+func commandOutput(name string, args ...string) string {
+	ctx, cancel := context.WithTimeout(context.Background(), commandTimeout)
+	defer cancel()
+	output, _ := exec.CommandContext(ctx, name, args...).CombinedOutput()
+	return string(output)
+}
+
+// stateOf reads a tool's status output. It is nil when the output says neither,
+// e.g. because the tool failed. Off wins: "custom configuration" can appear next
+// to an "enabled" line.
+func stateOf(output string, on, off []string) *bool {
+	output = strings.ToLower(output)
+	contains := func(text string) bool { return strings.Contains(output, text) }
+	if slices.ContainsFunc(off, contains) {
+		return new(false)
+	}
+	if slices.ContainsFunc(on, contains) {
+		return new(true)
+	}
+	return nil
+}
+
+func biometricsEnabled() *bool {
+	// When running as root (via sudo), bioutil checks root's biometrics, not the
+	// original user's.
+	var output string
+	if sudoUser := os.Getenv("SUDO_USER"); sudoUser != "" {
+		output = commandOutput("sudo", "-n", "-u", sudoUser, "bioutil", "-r")
+	} else {
+		output = commandOutput("bioutil", "-r")
+	}
+	matches := biometricsRegex.FindStringSubmatch(output)
+	if matches == nil {
+		return nil
+	}
+	return new(strings.Trim(matches[1], "0") != "")
 }
 
 var biometricsRegex = regexp.MustCompile(`Biometrics for unlock:\s*(\d+)`)
+
+func autoUpdatesEnabled() *bool {
+	// Settings from a configuration profile win over the ones made on this Mac.
+	return autoUpdatesFrom(
+		commandOutput("defaults", "read", "/Library/Managed Preferences/com.apple.SoftwareUpdate.plist"),
+		commandOutput("defaults", "read", "/Library/Preferences/com.apple.SoftwareUpdate.plist"),
+	)
+}
+
+var updateSettingRegex = regexp.MustCompile(`(?m)^    (\w+) = (\d+);$`)
+
+// autoUpdatesFrom takes the output of "defaults read" for each place the settings
+// can come from; the first that has a setting wins. A setting that is off wins
+// over one that is missing, which makes the result nil.
+func autoUpdatesFrom(outputs ...string) *bool {
+	values := make(map[string]string)
+	for _, output := range outputs {
+		for _, match := range updateSettingRegex.FindAllStringSubmatch(output, -1) {
+			if _, ok := values[match[1]]; !ok {
+				values[match[1]] = match[2]
+			}
+		}
+	}
+	missing := false
+	for _, key := range []string{"AutomaticDownload", "AutomaticallyInstallMacOSUpdates", "ConfigDataInstall", "CriticalUpdateInstall"} {
+		value, ok := values[key]
+		if !ok {
+			missing = true
+		} else if value == "0" {
+			return new(false)
+		}
+	}
+	if missing {
+		return nil
+	}
+	return new(true)
+}
 
 func computePlatformFingerprint(hw *SPHardwareOutput) string {
 	if hw == nil {

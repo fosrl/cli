@@ -42,7 +42,7 @@ choice is saved and applied the next time you run 'pangolin up'.`,
 		},
 	}
 
-	cmd.Flags().StringVar(&opts.ExitNode, "exit-node", "", "Exit node `NICE-ID` to select")
+	cmd.Flags().StringVar(&opts.ExitNode, "exit-node", "", "Exit node resource identifier to select")
 
 	return cmd
 }

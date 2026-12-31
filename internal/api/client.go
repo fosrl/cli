@@ -145,7 +145,9 @@ func (c *Client) request(method, endpoint string, payload interface{}, result in
 		return fmt.Errorf("failed to read response: %w", err)
 	}
 
-	if len(bodyBytes) == 0 {
+	// An empty body is fine for a success status only: a proxy can also answer
+	// an error with no body, and that call did not work.
+	if len(bodyBytes) == 0 && resp.StatusCode < http.StatusBadRequest {
 		return nil
 	}
 
